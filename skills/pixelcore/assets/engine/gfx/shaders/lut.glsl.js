@@ -58,6 +58,7 @@ uniform vec4 u_grade[2];     // [0] exposure, contrast, saturation, dither · [1
 uniform vec3 u_tint;
 uniform vec4 u_opts;         // shoulder, palette mix, snap (0/1/2 = off / A / A+B), bloom gain
 uniform vec4 u_post;         // bloom quantum (0 = smooth), dither behind the play plane, framing band z (0 = none), hdr.a flags point light (0/1)
+uniform vec4 u_cinema;       // x = warm-vs-cool splitTone (0..1), y = film grain (0..0.06), z = time
 uniform ivec2 u_clsAnchor[MAX_CLS];
 out vec4 o;
 
@@ -119,6 +120,16 @@ void main() {
   vec3 s = linearToSrgb(min(c, vec3(1.0)));
   s = (s - 0.5) * u_grade[0].y + 0.5;
   s = mix(vec3(luma(s)), s, u_grade[0].z);
+  if (u_cinema.x > 0.001) {
+    float lum = luma(s);
+    float shW = 1.0 - smoothstep(0.08, 0.48, lum);
+    float hiW = smoothstep(0.52, 0.92, lum);
+    s += (vec3(-0.024, 0.014, 0.024) * shW + vec3(0.052, 0.024, -0.022) * hiW) * u_cinema.x;
+  }
+  if (u_cinema.y > 0.0005) {
+    float gn = fract(sin(dot(gl_FragCoord.xy + fract(u_cinema.z) * 137.0, vec2(12.9898, 78.233))) * 43758.5453);
+    s += (gn - 0.5) * u_cinema.y;
+  }
   s = clamp(s, 0.0, 1.0);
 
   int cls = scrollClass(zb);

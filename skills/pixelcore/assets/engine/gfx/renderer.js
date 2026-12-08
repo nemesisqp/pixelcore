@@ -195,6 +195,8 @@ export function createResolvedEnv() {
     lightGain: 0.35,
     // grade
     grade: f(8),                 // exposure, contrast, saturation, dither · env.dof: focus z, range, strength (0 = off), 1 / range
+    wind: f(4),                  // GPU mesh wind: strength [0..1], dir.x, dir.y, maxDisp px
+    cinema: f(4),                // post-process: splitTone [0..1], filmGrain [0..0.06], unused, unused
     tint: f(3),
     opts: f(4),                  // shoulder, palette mix, (snap mode — set by lut.js), bloom gain
     /** @type {any} */ palette: null, /** @type {any} */ paletteB: null,
@@ -330,6 +332,23 @@ export function resolveEnv(env, E, ctx, W, H) {
   const bloom = env.bloom || EMPTY;
   E.grade[0] = num(g.exposure, 1); E.grade[1] = num(g.contrast, 1); E.grade[2] = num(g.saturation, 1);
   E.grade[3] = Math.min(1, Math.max(0, num(g.dither, 0.03)));
+  E.cinema[0] = Math.min(1, Math.max(0, num(g.splitTone, 0)));
+  E.cinema[1] = Math.min(0.08, Math.max(0, num(g.grain, 0)));
+  const wnd = env.wind;
+  if (typeof wnd === 'number') {
+    E.wind[0] = Math.min(1, Math.max(0, wnd / 2.2));
+    E.wind[1] = 1; E.wind[2] = 0; E.wind[3] = 4.5;
+  } else if (wnd && typeof wnd === 'object') {
+    const rawStr = wnd.strength !== undefined ? num(wnd.strength, 0) : num(wnd.raw, 0) / 2.2;
+    E.wind[0] = Math.min(1, Math.max(0, rawStr));
+    const wd = wnd.dir || EMPTY;
+    const wx = num(wd[0], 1), wy = num(wd[1], 0);
+    const wl = Math.hypot(wx, wy) || 1;
+    E.wind[1] = wx / wl; E.wind[2] = wy / wl;
+    E.wind[3] = Math.max(0.5, num(wnd.maxDisp, 4.5));
+  } else {
+    E.wind[0] = 0; E.wind[1] = 1; E.wind[2] = 0; E.wind[3] = 4.5;
+  }
   // depth of field (lut.glsl.js; play band and foreground only): focus z, range, strength, 1 / range. Off = strength 0
   const dof = env.dof;
   if (dof && typeof dof === 'object' && dof.enabled !== false) {

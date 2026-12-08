@@ -154,7 +154,7 @@ export function createTween(from, to, dur, fn = ease.outCubic, delay = 0) {
  * @param {UiBatch & { width?: number, height?: number }} ui @param {number} alpha @param {number} [color]
  * @param {number} [w] @param {number} [h]
  */
-export function fade(ui, alpha, color = 0x000000, w = ui.width ?? frameScale().w, h = ui.height ?? frameScale().h) {
+export function fade(ui, alpha, color = 0x0d1512, w = ui.width ?? frameScale().w, h = ui.height ?? frameScale().h) {
   if (alpha > 0) ui.rect(0, 0, w, h, color, alpha > 1 ? 1 : alpha);
 }
 
@@ -208,11 +208,11 @@ export function fade(ui, alpha, color = 0x000000, w = ui.width ?? frameScale().w
  * }} UiTheme
  */
 
-/** Neutral grey defaults. Replace them with tones from your palette. */
+/** Cozy Lofi Night defaults. Replace them with tones from your palette if needed. */
 export const DEFAULT_UI_COLORS = Object.freeze({
-  ink: 0x0c0c0e, fill: 0x1c1c20, fillAlpha: 0.94, cell: 0x26262b, frame: 0x8c8c94, frameLo: 0x5a5a62, inner: 0x111114,
-  text: 0xdedee2, textHi: 0xffffff, textDim: 0x9a9aa2, textOff: 0x5c5c64, accent: 0xd0d0d8,
-  barFrom: 0x6a6a72, barTo: 0xb4b4bc, ghost: 0xf0f0f0, keyCap: 0xc4c4cc, keyLip: 0x7a7a82, keyLegend: 0x1c1c20,
+  ink: 0x0d1512, fill: 0x15221d, fillAlpha: 0.90, cell: 0x1c2b25, frame: 0xf4b860, frameLo: 0x7a603b, inner: 0x0d1512,
+  text: 0xeaece8, textHi: 0xffd180, textDim: 0x95a59e, textOff: 0x4f6159, accent: 0xf4b860,
+  barFrom: 0xf4b860, barTo: 0xffd180, ghost: 0xf2b5c4, keyCap: 0x1c2b25, keyLip: 0x0d1512, keyLegend: 0xffd180,
 });
 
 /**

@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>animecore — Studio Ghibli Cozy Lofi Night</title>
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <canvas id="ambient-particles" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <header class="site-header storefront-panel">
+      <a href="#stage" class="brand">
+        <span class="lantern-mark" aria-hidden="true">🏮</span>
+        <span class="brand-title">animecore</span>
+        <span class="sakura-badge">Cozy Lofi Night</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="#stage">Live Stage</a>
+        <a class="nav-link" href="#references">Style References</a>
+        <a class="nav-link" href="#art-direction">Art Direction</a>
+        <a class="nav-link" href="#gallery">Gallery</a>
+        <a class="nav-link" href="#templates">Templates</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="btn-ambience" class="btn btn-secondary" type="button" title="Cycle ambient particles">
+          Ambience: <span id="ambience-label">All</span>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section id="stage">
+        <div class="hero-intro">
+          <div>
+            <span class="sakura-badge">animecore HD Painterly Engine</span>
+            <h1>Studio Ghibli &amp; Lofi Night Scenery</h1>
+            <p class="hero-subtitle">
+              High-resolution 1280&times;720 painterly anime backgrounds with gouache foliage, optical halation, glassy water/asphalt reflections, and live weather loops—alongside the classic pixelcore engine.
+            </p>
+          </div>
+          <a id="btn-fullscreen-canvas" class="btn btn-secondary" href="/animecore/starter/lakeside-teahouse.html" target="_blank" rel="noopener">
+            Open Fullscreen Canvas
+          </a>
+        </div>
+
+        <div class="stage-workspace">
+          <div class="storefront-panel stage-card">
+            <div class="stage-header">
+              <div class="pill-grid" role="group" aria-label="Scene selector">
+                <button class="btn btn-pill is-active" data-scene="anime-lakeside" type="button">Painterly: Lakeside</button>
+                <button class="btn btn-pill" data-scene="anime-rainy" type="button">Painterly: Rainy Stop</button>
+                <button class="btn btn-pill" data-scene="pixel-lofi" type="button">PixelCore: Lakeside</button>
+              </div>
+              <span class="amber-badge" id="stage-status">Settling Canvas&hellip;</span>
+            </div>
+
+            <div class="stage-frame-wrap">
+              <iframe id="stage-frame" src="/animecore/starter/lakeside-teahouse.html" title="AnimeCore Live Painterly Canvas"></iframe>
+            </div>
+
+            <div class="stage-footer">
+              <div class="telemetry-pills">
+                <span class="telemetry-chip">FPS <strong id="stat-fps">--</strong></span>
+                <span class="telemetry-chip">Pass <strong id="stat-view">final</strong></span>
+                <span class="telemetry-chip">Res <strong id="stat-res">1280&times;720</strong></span>
+              </div>
+              <span id="stage-hint">2.5D Shader-Animated Artwork · GLSL wind, ripples, bloom &amp; particles</span>
+            </div>
+          </div>
+
+          <aside class="storefront-panel control-deck" aria-label="Lighting and Render Pass Controls">
+            <div class="deck-section">
+              <div class="deck-label">Render Pass View</div>
+              <div class="pill-grid" id="view-pills">
+                <button class="btn btn-pill is-active" data-view="final" type="button">final</button>
+                <button class="btn btn-pill" data-view="light" type="button">light</button>
+                <button class="btn btn-pill" data-view="albedo" type="button">albedo</button>
+                <button class="btn btn-pill" data-view="normal" type="button">normal</button>
+                <button class="btn btn-pill" data-view="emissive" type="button">emissive</button>
+                <button class="btn btn-pill" data-view="depth" type="button">depth</button>
+                <button class="btn btn-pill" data-view="occluder" type="button">occluder</button>
+              </div>
+            </div>
+
+            <div class="deck-section">
+              <div class="deck-label">Weather &amp; Flora</div>
+              <div class="pill-grid" id="weather-pills">
+                <button class="btn btn-pill is-active" data-weather="auto" type="button">auto</button>
+                <button class="btn btn-pill" data-weather="sakura" type="button">sakura</button>
+                <button class="btn btn-pill" data-weather="autumn" type="button">autumn</button>
+                <button class="btn btn-pill" data-weather="rain" type="button">rain</button>
+                <button class="btn btn-pill" data-weather="snow" type="button">snow</button>
+              </div>
+            </div>
+
+            <div class="deck-section">
+              <label class="deck-label" for="slider-time">
+                Time of Day <span class="val" id="val-time">Twilight</span>
+              </label>
+              <input id="slider-time" class="slider-control" type="range" min="0" max="1" step="0.02" value="0.78" />
+            </div>
+
+            <div class="deck-section">
+              <label class="deck-label" for="slider-wind">
+                Wind Strength <span class="val" id="val-wind">0.90 &middot; Breeze</span>
+              </label>
+              <input id="slider-wind" class="slider-control" type="range" min="0" max="2.2" step="0.05" value="0.90" />
+            </div>
+
+            <div class="deck-section">
+              <label class="deck-label" for="slider-bloom">
+                Lantern Bloom <span class="val" id="val-bloom">1.45</span>
+              </label>
+              <input id="slider-bloom" class="slider-control" type="range" min="0" max="2.6" step="0.05" value="1.45" />
+            </div>
+
+            <div class="deck-section">
+              <label class="deck-label" for="slider-exposure">
+                Exposure <span class="val" id="val-exposure">1.00</span>
+              </label>
+              <input id="slider-exposure" class="slider-control" type="range" min="0.55" max="1.5" step="0.05" value="1.0" />
+            </div>
+
+            <div class="deck-section">
+              <label class="deck-label" for="slider-fog">
+                Atmospheric Mist <span class="val" id="val-fog">0.83</span>
+              </label>
+              <input id="slider-fog" class="slider-control" type="range" min="0" max="1.4" step="0.05" value="0.83" />
+            </div>
+
+            <div class="deck-actions">
+              <button id="btn-pause" class="btn btn-secondary" type="button">Pause</button>
+              <button id="btn-hud" class="btn btn-secondary" type="button">Hide HUD</button>
+              <button id="btn-reset-env" class="btn btn-secondary" type="button">Reset Light</button>
+              <button id="btn-capture" class="btn btn-primary" type="button">Capture 2&times; PNG</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section id="references" class="section-block">
+        <div class="section-head">
+          <div>
+            <span class="sakura-badge">skills/animecore/assets/references</span>
+            <h2>Saved Style Reference Anchors</h2>
+            <p>Official visual targets powering the <code>animecore</code> painterly skill set. Click any artwork to inspect full-size or launch its matching live scene.</p>
+          </div>
+        </div>
+
+        <div id="references-grid" class="references-grid"></div>
+      </section>
+
+      <section id="art-direction" class="section-block">
+        <div class="section-head">
+          <div>
+            <span class="sakura-badge">Chiaroscuro Warm-vs-Cool</span>
+            <h2>Color Palette &amp; Scene Architecture</h2>
+            <p>Click any swatch to copy its hex token. Every surface is built from unlit albedo ramps, depth planes, and computed 2D light.</p>
+          </div>
+        </div>
+
+        <div id="palette-grid" class="palette-grid"></div>
+
+        <div class="craft-grid">
+          <article class="storefront-card craft-card">
+            <span class="amber-badge">Far Plane &middot; z 0.92</span>
+            <h3>Misty Nocturnal Skyline</h3>
+            <p>Silhouetted city towers with warm emissive window grids and soft forest ridgelines veiled in twilight haze.</p>
+          </article>
+          <article class="storefront-card craft-card">
+            <span class="amber-badge">Mid Plane &middot; z 0.80</span>
+            <h3>Canopy &amp; Utility Poles</h3>
+            <p>Layered twilight foliage crowns, distant pavilion glow, and weathered wooden poles with sagging catenary wires.</p>
+          </article>
+          <article class="storefront-card craft-card">
+            <span class="sakura-badge">Play Plane &middot; z 0.45</span>
+            <h3>Wooden Teahouse &amp; Sakura</h3>
+            <p>Two-story timber storefront with shoji windows, cream noren curtains, stone t&#333;r&#333; lantern, and blooming sakura trees.</p>
+          </article>
+          <article class="storefront-card craft-card">
+            <span class="sakura-badge">Water &amp; Life &middot; FX</span>
+            <h3>Rippled Pond &amp; Fireflies</h3>
+            <p>Live water reflection of the wanderer and lantern streaks, floating lotus blossoms, drifting sakura petals, and fireflies.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="gallery" class="section-block">
+        <div class="section-head">
+          <div>
+            <span class="sakura-badge">Showcase</span>
+            <h2>PixelCore Gallery</h2>
+            <p>Explore engine renders, seamless loops, and concept studies. Select any card to inspect at crisp pixel scale.</p>
+          </div>
+          <div id="gallery-filters" class="pill-grid" role="group" aria-label="Gallery category filter">
+            <button class="btn btn-pill is-active" data-filter="all" type="button">All</button>
+            <button class="btn btn-pill" data-filter="made-with-engine" type="button">Made with Engine</button>
+            <button class="btn btn-pill" data-filter="source" type="button">Engine Renders</button>
+            <button class="btn btn-pill" data-filter="generated" type="button">Concept Studies</button>
+          </div>
+        </div>
+
+        <div id="gallery-grid" class="gallery-grid"></div>
+      </section>
+
+      <section id="templates" class="section-block">
+        <div class="section-head">
+          <div>
+            <span class="amber-badge">CLI Scaffolding</span>
+            <h2>Deliverable Templates</h2>
+            <p>Every new project generated with <code>new-project.mjs</code> inherits the Cozy Lofi Night UI theme and starter scene.</p>
+          </div>
+        </div>
+
+        <div id="templates-grid" class="templates-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="gallery-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+    <div class="storefront-modal">
+      <div class="modal-top">
+        <div class="modal-title-group">
+          <h3 id="modal-title">Artwork</h3>
+          <span id="modal-badge" class="sakura-badge">Category</span>
+        </div>
+        <button id="modal-close" class="btn btn-secondary" type="button" aria-label="Close modal">Close</button>
+      </div>
+      <div class="modal-image-wrap">
+        <img id="modal-img" src="" alt="" />
+      </div>
+      <div class="modal-bottom">
+        <span id="modal-filename">filename.png</span>
+        <div class="pill-grid">
+          <button id="modal-prev" class="btn btn-secondary" type="button">&larr; Previous</button>
+          <button id="modal-next" class="btn btn-secondary" type="button">Next &rarr;</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/src/app.ts"></script>
+</body>
+</html>

@@ -31,6 +31,7 @@ const LIGHTS = B.lamps.map((l, i) => {
 
 // ---- the UI: whole px on the frame's own grid (one margin all round; a third of the frame at most, so the lit
 // scene keeps the rest). Text does not scale with the frame: a row is as tall as the font needs.
+// createUiTheme() defaults to the Cozy Lofi Night palette (#0d1512, #15221d, #f4b860, #ffd180, #eaece8).
 const theme = createUiTheme(), hits = createUiHits({ theme });
 const M = Math.max(6, Math.round(Math.min(W, H) * 0.045)), ROW = 15, BW = Math.max(72, Math.round(W * 0.22));
 const BUTTONS = [['start', 'START'], ['options', 'OPTIONS'], ['locked', 'LOCKED']];
@@ -64,7 +65,7 @@ const scene = (app) => ({
 });
 
 const app = await createApp({ canvas: /** @type {HTMLCanvasElement} */ (document.getElementById('view')), width: W, height: H,
-  seed: B.seed, rendererOptions: { depth: B.stack.depth }, scenes: { main: scene }, initial: 'main', input: { preset: 'menu' } });
+  seed: B.seed, rendererOptions: { depth: B.stack.depth, letterbox: [13 / 255, 21 / 255, 18 / 255] }, scenes: { main: scene }, initial: 'main', input: { preset: 'menu' } });
 const px = /** @type {any} */ (globalThis).__px;
 if (px) px.lights = () => LIGHTS;                             // the lights of the frame, for the checks
 app.start();

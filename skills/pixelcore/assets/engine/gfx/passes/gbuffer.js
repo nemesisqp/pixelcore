@@ -37,7 +37,7 @@
 //     every side — the light scene of the GI pass (lights and walls just outside the view).
 
 import { createProgram, createTarget, createTexture, FULLSCREEN_VS } from '../gl.js';
-import { SKY_FS, LAYER_VS, LAYER_FS } from '../shaders/gbuffer.glsl.js';
+import { SKY_FS, LAYER_VS, LAYER_FS, WIND_LAYER_VS, WIND_LAYER_FS } from '../shaders/gbuffer.glsl.js';
 import { DEPTH } from '../depth.js';
 
 export const MAX_CLS = 8;
@@ -54,12 +54,10 @@ const DENSE = 0.8;
 const EMIT_ZB_MAX = 254;
 
 /**
- * @typedef {{ tex: WebGLTexture|null, aux: WebGLTexture|null, mat?: WebGLTexture|null, cx: number, cy: number, cw: number, ch: number }} Chunk
+ * @typedef {{ tex: WebGLTexture|null, aux: WebGLTexture|null, mat?: WebGLTexture|null, windMask?: WebGLTexture|null, cx: number, cy: number, cw: number, ch: number }} Chunk
  * @typedef {{ name: string, z: number, px: number, py: number, x: number, y: number, w: number, h: number,
- *             chunks: Chunk[], src: import('../pixelbuf.js').BakedLayer|null, cols: number, rows: number,
- *             cells: Uint8Array }} GpuLayer   cells: bit 0 = not empty, bit 2 = covered by a chunk,
- *             bit 3 = bit 1 is known, bit 1 = holds a pixel that can emit into the light scene
- */
+ *             wind?: boolean, chunks: Chunk[], src: import('../pixelbuf.js').BakedLayer|null, cols: number, rows: number,
+ *             cells: Uint8Array }} GpuLayer
 
 /**
  * @param {WebGL2RenderingContext} gl
@@ -74,9 +72,11 @@ export function createGBufferPass(gl, caps, size) {
   /** z bytes from this one can emit into the light scene */
   const EMIT_ZB_MIN = Math.round(D.playMin * 255);
   const RG8 = { internalFormat: gl.RG8, format: gl.RG, type: gl.UNSIGNED_BYTE };
+  const R8 = { internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE };
   const target = createTarget(gl, { width: W, height: H, depth: true, attachments: [{}, {}, RG8] });
   /** stand-in for u_mat while a layer has no material bytes (the unit must never hold a texture of the wrong kind) */
   const noMat = createTexture(gl, { width: 1, height: 1, ...RG8, data: new Uint8Array(2) });
+  const noWindMask = createTexture(gl, { width: 1, height: 1, ...R8, data: new Uint8Array([255]), filter: gl.LINEAR });
   const sky = createProgram(gl, FULLSCREEN_VS, SKY_FS, 'sky');
   const layerProg = createProgram(gl, LAYER_VS, LAYER_FS, 'layer');
   gl.useProgram(layerProg.program);
@@ -85,6 +85,47 @@ export function createGBufferPass(gl, caps, size) {
   gl.uniform1i(layerProg.loc.u_mat, 2);
   gl.uniform1i(layerProg.loc.u_hasMat, 0);
   gl.uniform2f(layerProg.loc.u_bufSize, W, H);
+
+  const windLayerProg = createProgram(gl, WIND_LAYER_VS, WIND_LAYER_FS, 'windlayer');
+  gl.useProgram(windLayerProg.program);
+  gl.uniform1i(windLayerProg.loc.u_albedo, 0);
+  gl.uniform1i(windLayerProg.loc.u_aux, 1);
+  gl.uniform1i(windLayerProg.loc.u_mat, 2);
+  gl.uniform1i(windLayerProg.loc.u_windMask, 3);
+
+  // Shared 32x24 subdivided 2D grid mesh for GPU foliage wind deformation
+  const WIND_COLS = 32, WIND_ROWS = 24;
+  const windVerts = new Float32Array((WIND_COLS + 1) * (WIND_ROWS + 1) * 2);
+  let vi = 0;
+  for (let r = 0; r <= WIND_ROWS; r++) {
+    for (let c = 0; c <= WIND_COLS; c++) {
+      windVerts[vi++] = c / WIND_COLS;
+      windVerts[vi++] = r / WIND_ROWS;
+    }
+  }
+  const windIdx = new Uint16Array(WIND_COLS * WIND_ROWS * 6);
+  let ii = 0;
+  for (let r = 0; r < WIND_ROWS; r++) {
+    for (let c = 0; c < WIND_COLS; c++) {
+      const i0 = r * (WIND_COLS + 1) + c;
+      const i1 = i0 + 1;
+      const i2 = i0 + (WIND_COLS + 1);
+      const i3 = i2 + 1;
+      windIdx[ii++] = i0; windIdx[ii++] = i2; windIdx[ii++] = i1;
+      windIdx[ii++] = i1; windIdx[ii++] = i2; windIdx[ii++] = i3;
+    }
+  }
+  const windVao = gl.createVertexArray();
+  const windVbo = gl.createBuffer();
+  const windEbo = gl.createBuffer();
+  gl.bindVertexArray(windVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, windVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, windVerts, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, windEbo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, windIdx, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
 
   /** @type {GpuLayer[]} */
   let layers = [];
@@ -122,7 +163,12 @@ export function createGBufferPass(gl, caps, size) {
   const stats = { layers: 0, chunks: 0, bytes: 0, fullBytes: 0, reused: 0, created: 0, uploads: 0, rectUploads: 0 };
 
   function freeLayers() {
-    for (const l of layers) for (const c of l.chunks) { if (c.tex) gl.deleteTexture(c.tex); if (c.aux) gl.deleteTexture(c.aux); if (c.mat) gl.deleteTexture(c.mat); }
+    for (const l of layers) for (const c of l.chunks) {
+      if (c.tex) gl.deleteTexture(c.tex);
+      if (c.aux) gl.deleteTexture(c.aux);
+      if (c.mat) gl.deleteTexture(c.mat);
+      if (c.windMask) gl.deleteTexture(c.windMask);
+    }
     layers = [];
   }
 
@@ -257,6 +303,16 @@ export function createGBufferPass(gl, caps, size) {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       anyMat = true;
     }
+    // optional R8 wind segmentation mask (0 = static building/trunk, 255 = supple foliage/reeds)
+    const wm = /** @type {any} */ (s).windMask;
+    if (wm && wm.length >= l.w * l.h) {
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      if (c.windMask) {
+        gl.bindTexture(gl.TEXTURE_2D, c.windMask);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, c.cw, c.ch, gl.RED, gl.UNSIGNED_BYTE, wm);
+      } else c.windMask = createTexture(gl, { width: c.cw, height: c.ch, ...R8, data: wm, filter: gl.LINEAR });
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    }
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
@@ -284,6 +340,7 @@ export function createGBufferPass(gl, caps, size) {
     const pool = new Map();
     for (const l of layers) for (const c of l.chunks) {
       if (c.mat) { gl.deleteTexture(c.mat); c.mat = null; }
+      if (c.windMask) { gl.deleteTexture(c.windMask); c.windMask = null; }
       if (!c.tex || !c.aux) continue;
       const k = c.cw * 8192 + c.ch;
       let a = pool.get(k);
@@ -326,7 +383,8 @@ export function createGBufferPass(gl, caps, size) {
       /** @type {GpuLayer} */
       const gl_ = {
         name: l.name, z: l.z, px: l.parallax ? l.parallax[0] : 1, py: l.parallax ? l.parallax[1] : 1,
-        x: l.x || 0, y: l.y || 0, w, h, chunks, src: l, cols, rows, cells,
+        x: l.x || 0, y: l.y || 0, w, h, wind: !!(/** @type {any} */ (l).wind || /** @type {any} */ (l).windMask),
+        chunks, src: l, cols, rows, cells,
       };
       for (const c of chunks) {
         stats.bytes += c.cw * c.ch * 8;
@@ -480,14 +538,32 @@ export function createGBufferPass(gl, caps, size) {
    * Draw the baked layers, far → near, into the bound target of size bw × bh whose pixel (g, g)
    * is buffer pixel (0, 0). @returns {number} draw calls
    */
-  function drawLayers(camX, camY, bw, bh, g) {
+  function drawLayers(camX, camY, bw, bh, g, E) {
     if (!layers.length) return 0;
     let draws = 0;
+    let activeWind = false;
+    const windStr = E && E.wind ? E.wind[0] : 0;
     gl.useProgram(layerProg.program);
     gl.uniform2f(layerProg.loc.u_bufSize, bw, bh);
     for (let i = 0; i < layers.length; i++) {
       const l = layers[i];
       const ox = l.x - Math.floor(camX * l.px) + PAD + g, oy = l.y - Math.floor(camY * l.py) + PAD + g;
+      const useWind = windStr > 0.001 && l.wind;
+      if (useWind !== activeWind) {
+        activeWind = useWind;
+        if (useWind) {
+          gl.useProgram(windLayerProg.program);
+          gl.uniform2f(windLayerProg.loc.u_bufSize, bw, bh);
+          gl.uniform4f(windLayerProg.loc.u_wind, windStr, E.wind[1], E.wind[2], E.time[0]);
+          const md = E.wind[3] || 4.5;
+          gl.uniform2f(windLayerProg.loc.u_maxDisp, md, md * 0.55);
+          gl.bindVertexArray(windVao);
+        } else {
+          gl.bindVertexArray(null);
+          gl.useProgram(layerProg.program);
+          gl.uniform2f(layerProg.loc.u_bufSize, bw, bh);
+        }
+      }
       for (let j = 0; j < l.chunks.length; j++) {
         const c = l.chunks[j];
         if (!c.tex) continue;
@@ -496,13 +572,24 @@ export function createGBufferPass(gl, caps, size) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c.tex);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, c.aux);
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, c.mat || noMat);
-        gl.uniform1i(layerProg.loc.u_hasMat, c.mat ? 1 : 0);
-        gl.uniform4f(layerProg.loc.u_rect, x0, y0, x0 + c.cw, y0 + c.ch);
-        gl.uniform2i(layerProg.loc.u_off, x0, y0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        if (activeWind) {
+          gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, c.windMask || noWindMask);
+          gl.uniform1i(windLayerProg.loc.u_hasMat, c.mat ? 1 : 0);
+          gl.uniform1i(windLayerProg.loc.u_hasWindMask, c.windMask ? 1 : 0);
+          gl.uniform4f(windLayerProg.loc.u_rect, x0, y0, x0 + c.cw, y0 + c.ch);
+          gl.uniform2f(windLayerProg.loc.u_chunkSize, c.cw, c.ch);
+          gl.uniform2f(windLayerProg.loc.u_worldOff, l.x + c.cx, l.y + c.cy);
+          gl.drawElements(gl.TRIANGLES, windIdx.length, gl.UNSIGNED_SHORT, 0);
+        } else {
+          gl.uniform1i(layerProg.loc.u_hasMat, c.mat ? 1 : 0);
+          gl.uniform4f(layerProg.loc.u_rect, x0, y0, x0 + c.cw, y0 + c.ch);
+          gl.uniform2i(layerProg.loc.u_off, x0, y0);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
         draws++;
       }
     }
+    if (activeWind) gl.bindVertexArray(null);
     return draws;
   }
 
@@ -549,7 +636,7 @@ export function createGBufferPass(gl, caps, size) {
     draws++;
 
     // baked layers, far → near
-    draws += drawLayers(camX, camY, W, H, 0);
+    draws += drawLayers(camX, camY, W, H, 0, E);
 
     // dynamic primitives (world space, parallax 1); batch = null: the static scene only (light freeze)
     if (batch && batch.flush(Math.floor(camX) - PAD, Math.floor(camY) - PAD, W, H) > 0) draws++;
@@ -582,7 +669,7 @@ export function createGBufferPass(gl, caps, size) {
     gl.clearBufferfv(gl.COLOR, 1, CLEAR_AUX);
     gl.clearBufferfv(gl.DEPTH, 0, CLEAR_DEPTH);
     gl.bindVertexArray(null);
-    let draws = drawLayers(camX, camY, bw, bh, g);
+    let draws = drawLayers(camX, camY, bw, bh, g, E);
     if (batch && batch.redraw(Math.floor(camX) - PAD - g, Math.floor(camY) - PAD - g, bw, bh) > 0) draws++;
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
@@ -636,8 +723,13 @@ export function createGBufferPass(gl, caps, size) {
       if (wide) wide.dispose();
       target.dispose();
       gl.deleteTexture(noMat);
+      gl.deleteTexture(noWindMask);
       gl.deleteProgram(sky.program);
       gl.deleteProgram(layerProg.program);
+      gl.deleteProgram(windLayerProg.program);
+      gl.deleteVertexArray(windVao);
+      gl.deleteBuffer(windVbo);
+      gl.deleteBuffer(windEbo);
     },
   };
 }

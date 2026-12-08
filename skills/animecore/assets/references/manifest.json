@@ -1,0 +1,58 @@
+{
+  "skill": "animecore",
+  "version": "0.1.0",
+  "references": [
+    {
+      "id": "lakeside-teahouse-twilight",
+      "title": "Lakeside Teahouse at Twilight",
+      "file": "lakeside-teahouse-twilight.jpg",
+      "mood": "twilight-lantern",
+      "moodLabel": "Chiaroscuro Warm-vs-Cool",
+      "preset": "lakeside",
+      "aspect": "16:9",
+      "palette": [
+        "#0d1512",
+        "#15221d",
+        "#2c4230",
+        "#688446",
+        "#f4b860",
+        "#ffd180",
+        "#f2b5c4",
+        "#eaece8"
+      ],
+      "traits": [
+        "Gouache dappled twilight foliage & mossy shoreline",
+        "Glowing warm shoji storefront & green wooden signboard",
+        "Misty nocturnal skyscrapers with warm golden window grids",
+        "Left & right blooming sakura trees framing the scene",
+        "Wooden footbridge with solitary figure over glassy lotus pond"
+      ]
+    },
+    {
+      "id": "rainy-mountain-bus-stop",
+      "title": "Rainy Mountain Bus Stop",
+      "file": "rainy-mountain-bus-stop.jpg",
+      "mood": "rainy-teal-dusk",
+      "moodLabel": "Overcast Rainy Chiaroscuro",
+      "preset": "rainy-bus-stop",
+      "aspect": "16:9",
+      "palette": [
+        "#0e171b",
+        "#182c31",
+        "#2c4f54",
+        "#5b8e90",
+        "#bddad7",
+        "#f4b860",
+        "#ffd180",
+        "#c9382b"
+      ],
+      "traits": [
+        "Rain-drenched teal-emerald sky & atmospheric mountain mist",
+        "Snow-capped alpine peak emerging behind tiered Japanese pines",
+        "Dark timber-and-glass roadside bus shelter with glowing amber timetable",
+        "Lone streetlamp with soft radial rain halation & red postbox accent",
+        "Wet asphalt mirror puddles with vertical light streaks & splash ripples"
+      ]
+    }
+  ]
+}

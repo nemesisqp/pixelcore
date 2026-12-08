@@ -104,7 +104,7 @@ function makeHandler(root, { verbose = false, log = console.log } = {}) {
           .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
         const rows = items.map((d) => `<li><a href="${encodeURIComponent(d.name)}${d.isDirectory() ? '/' : ''}">${esc(d.name)}${d.isDirectory() ? '/' : ''}</a></li>`);
         return send(200, { 'Content-Type': 'text/html; charset=utf-8' },
-          `<!doctype html><meta charset="utf-8"><title>${esc(pathname)}</title><body style="font:14px monospace;background:#111;color:#ccc"><h3>${esc(pathname)}</h3><ul>${pathname !== '/' ? '<li><a href="../">../</a></li>' : ''}${rows.join('')}</ul>`);
+          `<!doctype html><meta charset="utf-8"><title>${esc(pathname)}</title><body style="font:14px/1.6 ui-monospace,Menlo,monospace;background:#0d1512;color:#eaece8;padding:24px"><h3 style="color:#ffd180">${esc(pathname)}</h3><ul style="list-style:none;padding:0">${pathname !== '/' ? '<li><a style="color:#f4b860" href="../">../</a></li>' : ''}${rows.map((r) => r.replace('<a ', '<a style="color:#f4b860;text-decoration:none" ')).join('')}</ul>`);
       }
     }
     if (!st.isFile()) return text(403, 'forbidden');

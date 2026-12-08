@@ -1,3 +1,12 @@
+# animecore & pixelcore
+
+This repository hosts **two** complementary 2D art & scene-creation skills plus an interactive **Cozy Lofi Night Studio** (`bun run dev`):
+
+- **`skills/animecore/` (New — High-Resolution Painterly Anime Art)**: Specializes in native HD (`1280×720` / `1920×1080`) Studio Ghibli / Makoto Shinkai / Cozy Lofi painterly backgrounds with smooth atmospheric gradients, gouache foliage, optical halation, glassy water/asphalt reflections, and multi-plane weather. Includes saved style reference anchors in `skills/animecore/assets/references/` and CLI scaffolder `skills/animecore/scripts/new-scene.mjs`.
+- **`skills/pixelcore/` (Pixel Art Engine)**: Zero-dependency WebGL2 pixel-art engine for lit, layered, living pixel scenes at low internal resolution.
+
+---
+
 # pixelcore
 
 An Agent Skill for making lit, layered, living pixel art: games, films and seamless loops, stills, posters, UI

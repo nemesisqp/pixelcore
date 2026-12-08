@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pixelcore classic starter</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d1512; overflow: hidden; }
+  canvas {
+    display: block; width: 100vw; height: 100vh; outline: none;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+  }
+  #err {
+    position: fixed; left: 14px; bottom: 14px; margin: 0; padding: 10px 14px;
+    background: rgba(21, 34, 29, 0.9); border: 1px solid rgba(244, 184, 96, 0.28);
+    border-radius: 12px; color: #f2b5c4; font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap;
+  }
+  #err:empty { display: none; }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="pixelcore classic view"></canvas>
+<pre id="err"></pre>
+<script>
+  addEventListener('error', (e) => { document.getElementById('err').textContent = String(e.message || e); });
+  addEventListener('unhandledrejection', (e) => { document.getElementById('err').textContent = String(e.reason && e.reason.stack || e.reason); });
+</script>
+<script type="module" src="/src/scenes/classic-starter.js"></script>
+</body>
+</html>

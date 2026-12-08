@@ -45,7 +45,7 @@ export function createGradePass(gl, caps, size) {
   const dummyLut = createTexture(gl, { width: 1, height: 1, depth: 1, data: new Uint8Array([0, 0, 0, 255]) });
   const dummyPal = createTexture(gl, { width: 1, height: 1, data: new Uint8Array([0, 0, 0, 255]) });
 
-  const opts = new Float32Array(4), gain1 = new Float32Array(1), post = new Float32Array(4), land = new Float32Array(4), lview = new Float32Array(4);
+  const opts = new Float32Array(4), gain1 = new Float32Array(1), post = new Float32Array(4), land = new Float32Array(4), lview = new Float32Array(4), cinema = new Float32Array(4);
 
   /** @typedef {{ lut: WebGLTexture, pal: WebGLTexture, size: number, buildMs: number }} GpuPalette */
   /** @type {Map<any, GpuPalette|null>} */
@@ -125,6 +125,9 @@ export function createGradePass(gl, caps, size) {
       if (E.ctx && E.ctx.bloomQuantized) post[0] = 0;   // the bloom pass already resolved its levels (with hysteresis)
       post[3] = E.ptQ ? 1 : 0;     // hdr.a = point-lit flag (composite.glsl.js): no dither there
       gl.uniform4fv(L.u_post, post);
+      if (E.cinema) { cinema[0] = E.cinema[0]; cinema[1] = E.cinema[1]; cinema[2] = E.time ? E.time[0] : 0; cinema[3] = 0; }
+      else { cinema[0] = 0; cinema[1] = 0; cinema[2] = 0; cinema[3] = 0; }
+      gl.uniform4fv(L.u_cinema, cinema);
       gl.uniform2iv(L.u_clsAnchor, cls.anchor);
       setClasses(L, cls);
       gl.bindVertexArray(null);

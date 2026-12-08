@@ -1,480 +1,760 @@
 // @ts-check
-// pixelcore starter — ONE deliberately plain demo scene, composed from the engine's general PRIMITIVES.
+// pixelcore starter — Studio Ghibli-inspired Cozy Lofi Night Lakeside Teahouse.
 //
-// Everything marked "REPLACE ME" is placeholder content, neutral on purpose so it never becomes the look of your
-// project: take subject, palette, layout and light from your brief and references, then delete what you do not need.
-// Nothing below is a kit for a thing: the same few calls make ANY subject, on any plane, at any frame size.
-//
-// What it demonstrates, top to bottom:
-//   1. a palette built from ramps (palette snap + dither happen in the renderer)
-//   2. a layer stack (layerStack: two background planes, the play plane, a near frame, one haze step per plane)
-//   3. SURFACES: every mass is a SHAPE x a FORM x a MATERIAL through paintSurface (paint/form-*.js). A TILTED PLANE
-//      (formPlane: what is laid on it foreshortens with it, its normal is what the key lights), round forms in bands,
-//      a face-on wall, a REFLECTIVE inlay (material light props), contact shade from the forms' own depth
-//      (bakeOcclusion). The albedo holds material only: light and shadow come from the engine
-//   4. LIGHT: the key in one call (keyLight: direction, modelling, shadow length), a form caster that throws a CAST
-//      SHADOW (occ OCC_CAST), fill, fog per plane, cloud shadows that slide, bloom, a rim plane on big masses
-//   5. MOTION of painted things: ONE field of air (createField) read by A MOVING PART on its pivot with a part that
-//      hangs from it (createPart, on a plane behind) and by A DEFORMED SHAPE (createWarp: rows shift, one edge
-//      pinned, it gives way to the walker); a live REFLECTION moved by a ripple field (createReflection)
-//   6. a small hero with game states and a scarf (createHero) and the LIVING kits under one manager (life.md): grass
-//      that parts, a hanging lantern that kindles when the walker comes near (its spill lands on the planes behind),
-//      a steady lamp, motes in the lit places, ?weather=rain|snow, clouds on the far plane, and one event table that
-//      turns gameplay facts into puffs, bursts and pushes (bridgeLife). __px.life holds the counts.
-//   7. the app framework: fixed 1/60 s loop, scene object, `time(t)` for deterministic stills / clips
-// createApp() honours the page-contract URL params (seed, paused, t, cam, view, nohud, q, nopasses, nofx, noair, mute,
-// scale, and env=<URL-encoded JSON LightEnv patch>, deep-merged into the env below) and installs window.__px, which
-// every script in the skill drives (shot, record, rigid, look). Your own URL parameters: app.param('demo', false).
-// Films / loops / stills with a locked camera: whole cycles per loop (core/period.js) and `loop: <seconds>` in the
-// env and in createLife / createWind, so fields, parts, warps and the engine's time-driven light repeat too.
+// Composed from the engine's general primitives (layerStack, paintSurface, buildWall/Roof/Deck, treeTrunk,
+// crownMass, skyline, windowGrid, reflectBand, keyLight, createLife, createHero, createHanger, createLamp,
+// createReflection, createWeather, createCritters, createUiTheme).
+// Honours the full page-contract (window.__px, URL params, fixed 1/60 s loop, time(t)).
 
 import {
   createApp, STEP, withUrlEnv, mergeEnv, setFrame,
   bakeScene, parseGrid, layerStack, Z, OCC_CAST,
   rampFrom, buildPalette, registerPalette, hexToLinear, mixRamps,
-  valueNoise, hash1, clamp, dampTo, createSprite,
-  shapeRect, shapePoly, shapeEllipse, shapeOp, shapeEdge, shapeFill, shapeFn, shapeMask, formFlat, formPlane, formRound, formBevel, formRidged, formRelief,
+  valueNoise, hash1, hash2, clamp, dampTo, createSprite,
+  shapeRect, shapePoly, shapeEllipse, shapeOp, shapeEdge, shapeFill, shapeFn, shapeMask,
+  formFlat, formPlane, formRound, formBevel, formRelief,
   patternOf, paintSurface, bakeOcclusion, keyLight,
+  Plate, skyline, ridgeline, windowGrid, glowSign, embers, treeTrunk, crownMass, buildWall, buildRoof, buildDeck, reflectBand,
   createParticles, createTilemap, createCamera, createHero, createWind, createLife, bridgeLife, createCollider,
-  defineEmitters, createBlades, createHanger, createLamp, createAmbience, createWeather, createCloudDrift,
+  defineEmitters, createBlades, createHanger, createLamp, createAmbience, createWeather, createCloudDrift, createCritters,
   createField, createPart, createWarp, createReflection,
   createUiTheme, panel, uiText, FACE_MIN_H,
 } from './engine/pixelcore.js';
 
-// THE FRAME. Any size and aspect works. Every px number below is written "as at 640 × 360" and goes through px() (whole
-// px) or S.len() (speeds, float lengths): core/scale.js, the unit is the shorter side / 360. Line weights, dither and
-// the smallest marks (1–2 px) stay plain numbers; tiles stay 8 px. A number YOU pass to the engine is px of your frame.
+// THE FRAME. Any size and aspect works.
 const FRAME = { width: 640, height: 360, // px:size  (new-project --size rewrites this line)
 };
 const S = setFrame(FRAME.width, FRAME.height), px = S.px;
 
-// ---- 1. Palette — REPLACE ME. Build yours from the user's references (ramps dark → light, hue-shifted, with the
-//    in-between steps the light needs). The renderer snaps the lit image to it with a layer-anchored dither.
-const STONE = rampFrom([0x0a0c11, 0x2b313c, 0x5f6878, 0xa9b3c2, 0xe6ebf2], 20);   // blue-grey: everything solid
-const WARM = rampFrom([0x8a5530, 0xe0a060, 0xffd9a6, 0xfff6e8], 5);                // the lamp's glow needs warm steps
-const LAMP_COLOR = hexToLinear(0xffb36b), LAMP_POWER = 1.6, LAMP_EMIS = 110;   // the warm point light (linear rgb), the lamp post's intensity, the glow of its own px (emissive 90–130: higher blooms a small lamp into a pale disc)
-// What the lamp makes of the stone up to the FULL strength of its pool (colour × intensity × lights.k 3 × ~.5): a palette
-// that stops short sends the pool's brightest tone to the nearest accent ramp, and the pool turns into rings (light.md §14).
-const STONE_LIT = mixRamps([STONE.slice(4, 16)], [0.3, 0.65, 1].map((u) => LAMP_COLOR.map((c) => c * u * LAMP_POWER * 1.5)), { fill: [0.15, 0.16, 0.19], steps: 8 });
-registerPalette('starter', buildPalette({ ramps: [STONE, WARM, ...STONE_LIT] }));
+// ---- 1. Cozy Lofi Night Chiaroscuro Palette (warm-vs-cool) -------------------------------------
+const FOREST = rampFrom([0x0d1512, 0x15221d, 0x1c2b25, 0x2b4536, 0x456847, 0x6f8e56, 0x9ab072], 12);
+const WOOD = rampFrom([0x14100d, 0x261d17, 0x453326, 0x6e5038, 0x9c7450, 0xc99c6e], 10);
+const SLATE = rampFrom([0x0d1512, 0x172420, 0x263832, 0x3d544c, 0x5d746b], 8);
+const LANTERN = rampFrom([0x6b3e18, 0xb8722d, 0xf4b860, 0xffd180, 0xfff3d4], 8);
+const SAKURA = rampFrom([0x361f28, 0x6b3f4f, 0xa8677b, 0xdf95aa, 0xf2b5c4, 0xfce0e8], 9);
+const WATER = rampFrom([0x0d1512, 0x121f1a, 0x192b24, 0x243b32, 0x355046], 7);
+const CREAM = rampFrom([0x242a27, 0x5c6862, 0x95a59e, 0xc8d0ca, 0xeaece8], 7);
 
-// ---- 2. Layout + stack — REPLACE ME. A collision grid (8 px tiles) gives the bake its surface fields. Places are shares
-//    of the frame, sizes go through px(): the same scene at any size and aspect.
+const LAMP_COLOR = hexToLinear(0xf4b860), LAMP_POWER = 1.45, LAMP_EMIS = 122;
+const LIT_RAMPS = mixRamps(
+  [FOREST.slice(2, 9), WOOD.slice(1, 8), SAKURA.slice(2, 7)],
+  [0.35, 0.7, 1].map((u) => LAMP_COLOR.map((c) => c * u * LAMP_POWER * 1.35)),
+  { fill: [0.09, 0.13, 0.11], steps: 5 },
+);
+const LOFI_PALETTE = buildPalette({
+  ramps: [FOREST, WOOD, SLATE, LANTERN, SAKURA, WATER, CREAM, ...LIT_RAMPS],
+});
+registerPalette('lofi-night', LOFI_PALETTE);
+registerPalette('starter', LOFI_PALETTE);
 
-/** Scene layout derived from the view size, so `new-project --size` works for any aspect. @param {number} W @param {number} H */
+// ---- 2. Layout + Stack --------------------------------------------------------------------------
+/** Scene layout derived from the view size. @param {number} W @param {number} H */
 function makeLayout(W, H) {
-  const cols = Math.ceil((W * 1.5) / 8), rows = Math.ceil(H / 8);
-  const ground = rows - Math.max(4, Math.round(rows * 0.16));          // first solid row of the floor (the ground band is 16 % of the frame here: over 12 % its cut face wants strata, see its paint below)
-  const stepX = Math.round(cols * 0.66), stepW = Math.min(px(16), cols - stepX), stepH = px(4);   // (tile counts scale too)
-  const ledgeX = Math.round(cols * 0.22), ledgeN = px(9), ledgeY = ground - ledgeN;
+  const cols = Math.ceil((W * 1.12) / 8), rows = Math.ceil(H / 8);
+  const ground = rows - Math.max(6, Math.round(rows * 0.25)); // shoreline ~75% down, bottom ~25% is pond
   const grid = [];
   for (let y = 0; y < rows; y++) {
     let s = '';
     for (let x = 0; x < cols; x++) {
-      if (y >= ground) s += '#';
-      else if (x >= stepX && x < stepX + stepW && y >= ground - stepH) s += '#';   // a raised step
-      else if (y === ledgeY && x >= ledgeX && x < ledgeX + ledgeN) s += '-';           // a thin one-way ledge
-      else s += '.';
+      s += y >= ground ? '#' : '.';
     }
     grid.push(s);
   }
-  const mid = Math.round(cols * 0.42) * 8, floorY = ground * 8;         // the lamp's column; the floor's top edge (world px)
+  const floorY = ground * 8;
+  const shopW = px(152), shopX = Math.round(W * 0.19);
+  const bridgeX = Math.round(W * 0.56), bridgeW = px(148);
   return {
-    grid: parseGrid(grid), worldW: cols * 8, worldH: rows * 8, floorY,
-    // the actor's patrol span: clear of the corner framing ink (a figure behind it fails the lit-frame check)
-    walkMin: Math.max(px(40), Math.round(W * 0.3)), walkMax: stepX * 8 - px(14),
-    lamp: { x: mid + px(3), y: floorY },
-    ledge: { x: ledgeX * 8, y: ledgeY * 8, w: ledgeN * 8 },             // the one-way ledge (things hang under it)
-    inlay: { x: mid - px(20), w: px(120), depth: px(10) },              // a polished strip of the floor, under the lamp
-    wellX: Math.round((W + (cols * 8 - W) * 0.25) * 0.68),              // the sky shaft / light well, in far-layer px
-    wall: { x: mid - px(112), y: floorY - px(84), w: px(180), h: px(84) },   // the back wall behind the lamp ...
-    door: { x: mid - px(76), y: floorY - px(40), w: px(20) },           // ... and a dark opening in it (world px)
-    box: { x: mid - px(50), w: px(20), h: px(22) },                     // a box that stands against the wall
-    // a big box and a post, in MID-layer px: right of the back wall, where the play plane leaves the mid plane open
-    mass: { x: Math.round(W * 0.72), y: H - Math.round(H * 0.27) },
+    grid: parseGrid(grid),
+    worldW: cols * 8,
+    worldH: rows * 8,
+    floorY,
+    walkMin: shopX + px(14),
+    walkMax: bridgeX + bridgeW - px(14),
+    shop: { x: shopX, y: floorY, w: shopW, h1: px(42), h2: px(32) },
+    bridge: { x: bridgeX, y: floorY - px(12), w: bridgeW, h: px(9) },
+    lamp: { x: shopX + px(54), y: floorY - px(32) },
+    hanger: { x: shopX + shopW - px(18), y: floorY - px(42) },
+    toro: { x: shopX + shopW - px(4), y: floorY },
+    sakuraL: { x: shopX - px(24), y: floorY },
+    sakuraR: { x: bridgeX + bridgeW + px(28), y: floorY },
+    wellX: Math.round(W * 0.72),
   };
 }
 
-// The layer stack: ONE call gives the LayerDefs (back → front, z at least 0.05 apart), the depth model for the
-// renderer and one haze step per background plane (env.fog + fog.layers). More planes: add rows (scenes.md §2).
 const STACK = layerStack({
-  planes: [{ name: 'mid', z: 0.8 }, { name: 'far', z: 0.92 }],   // parallax follows z: 0.5 and 0.25
-  near: 1,                                                        // one framing plane: 'fore' (z .14, parallax 1.1)
-  haze: { color: [0.12, 0.135, 0.17], near: [0.06, 0.07, 0.095], to: 0.62 },
+  planes: [{ name: 'mid', z: 0.80 }, { name: 'far', z: 0.92 }],
+  near: 1,
+  haze: { color: [0.045, 0.072, 0.062], near: [0.028, 0.045, 0.038], to: 0.60 },
 });
 
-// ---- 3. Surfaces — REPLACE ME. A thing is a list of surfaces; a surface is a SHAPE (which px), a FORM (which way they
-//    face, their own u, v) and a MATERIAL (ramp, a pattern laid in u, v, wear, what it casts, how it answers light).
+// ---- 3. Surfaces & Bake Stages ------------------------------------------------------------------
+const matOf = (ramp, body, kind, cell, seed, more) => ({
+  ramp, body, pattern: patternOf(kind, { cell, seed }), wear: 0.25, seed, ...more,
+});
 
-/** One material of the scene's ramp: body = the ramp step, kind + cell = its pattern in surface px (form-material.js).
- * @param {number} body @param {string} kind @param {number[]} cell @param {number} seed @param {Record<string, any>} [more] */
-const stuff = (body, kind, cell, seed, more) => ({ ramp: STONE, body, pattern: patternOf(kind, { cell, seed }), wear: 0.3, seed, ...more });
-
-/**
- * A BOX from three surfaces: the front face-on, the top and the side as TILTED PLANES (the plane's two axes as they
- * project; `pitch` / `yaw` / `horizon` give the same from angles). Courses laid on a face foreshorten with it and each
- * face takes its own light. The same call paints it on the play plane and on a plane behind it.
- * @param {any} pb a layer or a sprite @param {number} x @param {number} y @param {number} w @param {number} h
- * @param {number | undefined} z depth (the buffer's own when undefined) @param {(body: number) => any} mat
- */
-function paintBox(pb, x, y, w, h, z, mat) {
-  const ex = Math.round(w * 0.34), ey = Math.round(w * 0.24), front = shapeRect(x, y, w, h);   // one box-depth on screen
-  paintSurface(pb, front, formBevel(front, { width: 1 }), mat(5), { z });
-  paintSurface(pb, shapePoly([x, y, x + w, y, x + w + ex, y - ey, x + ex, y - ey]),
-    formPlane({ origin: [x, y], axes: [1, 0, -ex / w, ey / w], normal: [0, -0.8] }), mat(7), { z });        // faces up
-  paintSurface(pb, shapePoly([x + w, y, x + w + ex, y - ey, x + w + ex, y + h - ey, x + w, y + h]),
-    formPlane({ origin: [x + w, y], axes: [ex / w, -ey / w, 0, 1], normal: [0.7, 0] }), mat(4), { z });     // faces right
+/** Darken a color by stepping down into pond water tones for static reflections. */
+function pondTone(c) {
+  const r = (((c >> 16) & 255) * 0.42 + 13 * 0.58) | 0;
+  const g = (((c >> 8) & 255) * 0.48 + 24 * 0.52) | 0;
+  const b = ((c & 255) * 0.44 + 20 * 0.56) | 0;
+  return (r << 16) | (g << 8) | b;
 }
 
 /** @param {ReturnType<typeof makeLayout>} L @param {number} seed @param {[number, number]} view */
 function bake(L, seed, view) {
   const baked = bakeScene({
-    seed, view, grid: L.grid,
-    layers: STACK.layers,                                         // far, mid, surface (the play plane), fore
+    seed,
+    view,
+    grid: L.grid,
+    layers: STACK.layers,
     stages: [
       {
-        // Far silhouettes, painted in the far layer's OWN pixels (everything behind the play plane must be a
-        // function of the layer pixel, never of the screen: that keeps background light rigid when the camera moves).
-        name: 'far', paint(ctx) {
-          const F = ctx.layers.far, top = new Int16Array(F.w);
-          for (let x = 0; x < F.w; x++) {
-            const h = 0.42 + 0.22 * valueNoise((x * 0.011) / S.k, 0, seed) + 0.05 * valueNoise((x * 0.05) / S.k, 3, seed);
-            top[x] = Math.round(F.h * (1 - h));
+        // Far plane: misty nocturnal city towers with warm golden window dots + rolling forest hills
+        name: 'far',
+        paint(ctx) {
+          const F = ctx.layers.far;
+          const P = new Plate(F.w, F.h);
+          const blocks = skyline(P, {
+            base: 0.72, tone: 1, seed: seed + 11,
+            minW: px(24), maxW: px(44), minH: px(70), maxH: px(185),
+            gap: 0.42, setback: 0.4, roof: 0.1, spire: 0.15, edge: 2, detail: 0.9,
+          });
+          ridgeline(P, { base: 0.64, amp: 0.12, tone: 2, lit: 3, seed: seed + 3, freq: 0.008 / S.k, detail: 0.75 });
+          P.flush(F.brush({ z: STACK.planes[1].z, occ: 0, emis: 0 }), [SLATE[0], SLATE[1], FOREST[1], FOREST[2]]);
+
+          // Warm golden windows twinkling in the misty city towers
+          for (const [bx, by, bw, bh] of blocks) {
+            if (by > F.h * 0.56) continue;
+            windowGrid(F, bx, by, bw, Math.min(bh, Math.round(F.h * 0.52) - by), {
+              colors: [LANTERN[4], LANTERN[3]],
+              seed: seed + bx,
+              pw: 2, ph: 2, gx: 3, gy: 4, margin: 3,
+              lit: 0.38, dim: 0.42, emis: 120, emisGI: 0,
+            });
           }
-          // a far mass is still a SURFACE: a shape from its profile, a RELIEF form for the key, a calm material (`detail`)
-          const ridge = shapeFn(0, 0, F.w, F.h, (x, y) => (y >= top[x] ? 1 : 0));
-          paintSurface(F, ridge, formRelief({ shape: ridge, round: px(36), bumps: [[0.012 / S.k, S.len(24)], [0.04 / S.k, S.len(10)]], seed }),
-            { ramp: STONE, body: 8, pattern: patternOf('grain', { cell: [px(56), px(5)], small: 0, seed: seed + 5 }), detail: STACK.planes[1].detail, seed });
+          // Subtle warm stars/distant city lights in upper sky
+          embers(F, 0, 0, F.w, Math.round(F.h * 0.4), {
+            colors: [SLATE[4], LANTERN[2]], count: 28, emis: [40, 90], plus: 0, seed: seed + 99,
+          });
         },
       },
       {
-        name: 'mid', paint(ctx) {                                  // round columns, a big box, a post: REPLACE ME
-          const M = ctx.layers.mid, detail = STACK.planes[0].detail;   // a far plane's materials go calm by its `detail`
-          for (let i = 0, x = px(12); x < M.w; i++) {                  // sized as shares of the plane, tall and close: a plane behind the play plane shows 8 % of the frame or more
-            const w = Math.round(M.w * (0.018 + 0.018 * hash1(i, seed))), h = Math.round(M.h * (0.36 + 0.3 * hash1(i + 50, seed)));
-            if (x < L.walkMin + px(18) && x + w > L.walkMin - px(18)) x = L.walkMin + px(18);   // calm behind the actor's rest place: a figure stands off what is behind it
-            const top = M.h - h, cap = hash1(i + 99, seed) < 0.5;   // half of them end in a round cap
-            const shape = cap ? shapeOp(shapeRect(x, top + w / 2, w, h), shapeEllipse(x + w / 2, top + w / 2, w / 2, w / 2), 'or') : shapeRect(x, top, w, h);
-            // a ROUND form: the courses wrap round it and its tone falls in bands toward the key (tilt: a hard lit and shade side, so the plane shows two values)
-            paintSurface(M, shape, formRound({ of: 'cylinder', box: [x, top, w, h], tilt: [0.9, -0.8] }), stuff(5, 'courses', [px(12), px(6)], seed + i, { detail }));
-            x += w + Math.round(M.w * (0.018 + 0.028 * hash1(i + 7, seed)));
+        // Mid plane: lush twilight forest canopy, distant warm pavilion, and wooden utility poles + wires
+        name: 'mid',
+        paint(ctx) {
+          const M = ctx.layers.mid;
+          const detail = STACK.planes[0].detail;
+
+          // Dense background forest crowns behind the teahouse & right bank
+          for (let i = 0, x = px(8); x < M.w; i++) {
+            const rx = px(28) + Math.round(hash1(i, seed + 5) * px(22));
+            const ry = px(24) + Math.round(hash1(i + 20, seed + 5) * px(20));
+            const cy = Math.round(L.floorY - px(38) - hash1(i + 40, seed + 5) * px(58));
+            // Keep a misty open valley above the bridge so the distant pavilion & city skyline peek through
+            if (x > L.bridge.x - px(10) && x < L.bridge.x + L.bridge.w - px(25)) {
+              x += px(36);
+              continue;
+            }
+            M.brush({ z: STACK.planes[0].z, occ: 0, emis: 0 });
+            crownMass(M, { x, y: cy, rx, ry, ramp: FOREST, body: 4, clumps: 5, gaps: 0.2, droop: 0.2, marks: 0.22, seed: seed + i * 7 });
+            x += Math.round(rx * 1.15);
           }
-          const { x: mx, y: my } = L.mass;                          // the same box as on the play plane, larger
-          paintBox(M, mx - px(8), my, px(96), M.h - my, undefined, (b) => stuff(b, 'courses', [px(16), px(7)], seed + 40 + b, { detail }));
-          const post = [mx + px(66), my - px(70), px(3), px(64)];    // the post the moving part turns on (section 5)
-          paintSurface(M, shapeRect(post[0], post[1], post[2], post[3]), formRound({ of: 'cylinder', box: post }), stuff(4, 'none', [8, 8], seed));
+
+          // Distant warm-lit pavilion peeking through the trees behind the bridge
+          const pavX = L.bridge.x + px(14), pavY = L.floorY - px(38);
+          M.brush({ z: STACK.planes[0].z - 0.01, occ: 0, emis: 0 });
+          buildWall(M, pavX, pavY, px(64), px(24), {
+            ramp: FOREST, body: 2, courses: 'plank', pitch: px(4), seed: seed + 30,
+            openings: [
+              { x: px(10), y: px(7), w: px(10), h: px(8), kind: 'lit', color: LANTERN[2], emis: 95 },
+              { x: px(27), y: px(7), w: px(10), h: px(8), kind: 'lit', color: LANTERN[3], emis: 100 },
+              { x: px(44), y: px(7), w: px(10), h: px(8), kind: 'lit', color: LANTERN[2], emis: 95 },
+            ],
+          });
+          buildRoof(M, { x: pavX - px(4), y: pavY - px(10), w: px(72), h: px(11), kind: 'hip', ramp: SLATE, body: 2, seed: seed + 31 });
+
+          // Weathered wooden utility poles + catenary power lines across the twilight sky
+          const poles = [L.shop.x - px(10), L.bridge.x - px(12), L.bridge.x + L.bridge.w + px(8)];
+          const poleTopY = Math.round(L.floorY - px(128));
+          for (let i = 0; i < poles.length; i++) {
+            const pxX = poles[i];
+            const box = [pxX, poleTopY, px(4), L.floorY - poleTopY];
+            paintSurface(M, shapeRect(box[0], box[1], box[2], box[3]),
+              formRound({ of: 'cylinder', box }), matOf(WOOD, 3, 'none', [8, 8], seed + i, { detail, occ: 0 }));
+            M.brush({ z: STACK.planes[0].z - 0.01, occ: 0, emis: 0 });
+            M.rect(pxX - px(5), poleTopY + px(8), px(14), 2, WOOD[2]);
+            M.rect(pxX - px(4), poleTopY + px(16), px(12), 2, WOOD[2]);
+          }
+          // Sagging power lines between poles
+          M.brush({ z: STACK.planes[0].z - 0.01, occ: 0, emis: 0 });
+          for (let i = 0; i < poles.length - 1; i++) {
+            const x0 = poles[i] + 2, x1 = poles[i + 1] + 2;
+            for (const wireOff of [px(9), px(17)]) {
+              const y0 = poleTopY + wireOff;
+              for (let x = x0; x <= x1; x++) {
+                const u = (x - x0) / Math.max(1, x1 - x0);
+                const sag = Math.round(Math.sin(u * Math.PI) * px(11));
+                M.put(x, y0 + sag, SLATE[1]);
+              }
+            }
+          }
         },
       },
       {
-        // OCCLUSION (the occ byte) decides what BLOCKS point lights. A parallax-1 layer paints occ 255 unless the brush
-        // (or a material's `occ`) says otherwise, which is right for only one kind of thing:
-        //   occ 255  things a lamp must NOT light through: the ground and floor slab, solid rock, a thick wall the
-        //            camera sees in section, a pillar standing IN FRONT of a light (it throws a shadow)
-        //   occ 0    everything the light lands ON: a room's back wall, a building front seen face-on, shelves, furniture
-        //            and fixtures against a wall, frames, bars, figures, thin parts (over a solid: that solid's occ)
-        //   OCC_CAST a FORM CASTER: a solid with its own normals that keeps its own light; all throw ONE length (light.md §22)
-        // A back wall left at 255 makes every lamp in front of it a small hard star that lights nothing (light.md §15).
-        // Check with `--view occluder` (white = blocks light): only the ground and real solids should be white.
-        name: 'surface', paint(ctx) {                              // the play surface from the grid's surface fields
-          const P = ctx.layers.surface, s = /** @type {NonNullable<typeof ctx.surface>} */ (ctx.surface);
-          // The ground, from the grid's surface fields: a RELIEF body (bumps under ~0.02 leave it flat), its top two px a plane that faces UP. occ 255
-          // (see above): in its own shade under its lit top its cut face is a dark mass: 12 % of the frame at most, or strata on it (here the near bank hides them).
-          const body = shapeMask(s.solid, s.w, s.h), crust = shapeFn(0, 0, s.w, s.h, (x, y) => (s.solid[y * s.w + x] && s.up[y * s.w + x] <= 2 ? 1 : 0));
-          paintSurface(P, body, formRelief({ surface: s, round: px(8), bumps: [[0.02 / S.k, S.len(9)], [0.06 / S.k, S.len(4)]], seed }),
-            { ramp: STONE, body: 6, pattern: patternOf('courses', { cell: [px(46), px(7)], seed: seed + 1 }), wear: 0.35, occ: 255, seed: seed + 1 }, { z: Z.SURFACE });
-          paintSurface(P, crust, formPlane({ pitch: 60 }), { ramp: STONE, body: 9, occ: 255 }, { z: Z.SURFACE, ztest: false });   // (laid over the body: a relief sits a few depth bytes nearer in its middle)
-          // A REFLECTIVE surface is a material, not a kit: `light` says how the px answers light (gfx/material.js).
-          // reflect: a reflection may land here · receive < 1: it keeps its own ramp under the lamp · gloss: the lamp's
-          // own colour where it faces it. Section 5 puts the live reflection on exactly these px (onMat).
-          const I = L.inlay;
-          paintSurface(P, shapeRect(I.x, L.floorY, I.w, I.depth), formFlat(), { ramp: STONE, body: 3, occ: 255, light: { reflect: 0.7, receive: 0.5, gloss: 0.4 } }, { z: Z.SURFACE, ztest: false });
-          // a few back pillars at WALL depth (no collision, occ 0): round forms the key models
-          for (let x = px(70); x < s.w - px(40); x += px(150) + Math.round(ctx.rng() * px(80))) {
-            const box = [x, L.floorY - px(120), px(14), px(120)];
-            paintSurface(P, shapeRect(box[0], box[1], box[2], box[3]), formRound({ of: 'cylinder', box }), stuff(6, 'none', [8, 8], seed), { z: Z.WALL });
-          }
-          // a BACK WALL behind the lamp (a room's back wall, a building front): occ 0, so the lamp's pool lands on it.
-          // Face-on courses, a chipped top edge, a dark opening cut out of the shape. REPLACE ME.
-          const { x: wx, y: wy, w: ww, h: wh } = L.wall, D = L.door;
-          const wall = shapeOp(shapeEdge(shapeRect(wx, wy, ww, wh), { kind: 'chip', sides: 'top', seed }), shapeRect(D.x, D.y, D.w, wy + wh - D.y), 'sub');
-          paintSurface(P, wall, formFlat({ origin: [wx, wy] }), stuff(6, 'courses', [px(18), px(7)], seed + 21, { occ: 0 }), { z: Z.WALL });
-          P.brush({ z: Z.WALL + 0.02, occ: 0 }); P.rect(D.x, D.y, D.w, wy + wh - D.y, STONE[2]);
-          // a box against the wall, a FORM CASTER: it throws a CAST SHADOW on the wall behind it (key and lamp)
-          paintBox(P, L.box.x, L.floorY - L.box.h, L.box.w, L.box.h, Z.PROP, (b) => stuff(b, 'boards', [px(40), px(5)], seed + 60 + b, { occ: OCC_CAST }));
-          P.brush({ z: Z.SURFACE, occ: 255 });
-        },
-      },
-      {
-        name: 'lamp', paint(ctx) {                                 // a lamp post: REPLACE ME (any emitter works)
-          const P = ctx.layers.surface, { x, y } = L.lamp;
-          P.brush({ z: Z.PROP, occ: 0 });                          // fixtures occ 0, or the post casts a black wedge
-          P.rect(x - 1, y - px(44), 2, px(44), STONE[4]);            // (the post stays 2 px wide: a line weight)
-          P.rect(x - 3, y - px(50), 6, 2, STONE[4]);
-          P.rect(L.ledge.x, L.ledge.y, L.ledge.w, 3, STONE[6]);    // the ledge: a beam on two back posts
-          P.brush({ z: Z.WALL, occ: 0 });
-          for (const q of [L.ledge.x + 3, L.ledge.x + L.ledge.w - 5]) P.rect(q, L.ledge.y + 3, 2, y - L.ledge.y - 3, STONE[5]);
-          P.brush({ z: Z.PROP, occ: 0, emis: LAMP_EMIS });         // glowing pixels: emissive, no occluder
-          P.rect(x - 2, y - px(50) + 2, 4, 4, WARM[3]);
+        // Play plane: stone bank, 2-story wooden teahouse, sakura trees, footbridge, and lotus pond
+        name: 'surface',
+        paint(ctx) {
+          const P = ctx.layers.surface;
+          const sh = L.shop, br = L.bridge;
+
+          // 1. Reflective Pond Base (y >= floorY)
           P.brush({ z: Z.SURFACE, occ: 255, emis: 0 });
-          // CONTACT SHADE, baked once from the forms' own depth bytes: a px beside a nearer form (the foot of the wall,
-          // round the box and the posts) and inside an opening is dimmed in flat steps. Any plane, any forms.
-          bakeOcclusion(P); bakeOcclusion(ctx.layers.mid);
+          paintSurface(P, shapeRect(0, L.floorY, P.w, P.h - L.floorY), formFlat(), {
+            ramp: WATER, body: 2, occ: 255,
+            light: { reflect: 0.82, receive: 0.45, gloss: 0.32 },
+          }, { z: Z.SURFACE });
+
+          // 2. Left & Right Stone/Moss Shorelines above the waterline
+          const bankL = shapeEdge(shapeRect(0, L.floorY - px(8), sh.x + sh.w + px(16), px(10)), { kind: 'step', sides: 'top', amp: 2, cell: px(8), seed });
+          paintSurface(P, bankL, formPlane({ pitch: 65 }), {
+            ramp: FOREST, body: 2, pattern: patternOf('courses', { cell: [px(22), px(5)], seed }), occ: 255, seed,
+          }, { z: Z.SURFACE });
+
+          const bankR = shapeEdge(shapeRect(br.x + br.w - px(8), L.floorY - px(8), P.w - (br.x + br.w - px(8)), px(10)), { kind: 'step', sides: 'top', amp: 2, cell: px(8), seed: seed + 2 });
+          paintSurface(P, bankR, formPlane({ pitch: 65 }), {
+            ramp: FOREST, body: 2, pattern: patternOf('courses', { cell: [px(22), px(5)], seed: seed + 2 }), occ: 255, seed: seed + 2,
+          }, { z: Z.SURFACE });
+
+          // 3. Two-Story Traditional Wooden Teahouse (occ: 0 so warm lanterns illuminate walls)
+          const w1Y = sh.y - sh.h1;
+          P.brush({ z: Z.WALL, occ: 0, emis: 0 });
+          // Ground floor storefront with warm glowing shoji windows & recessed doorway
+          buildWall(P, sh.x, w1Y, sh.w, sh.h1, {
+            ramp: WOOD, body: 4, courses: 'plank', pitch: px(4), side: px(12), sideOn: 'right', seed: seed + 40,
+            openings: [
+              { x: px(10), y: px(9), w: px(34), h: px(24), kind: 'lit', ramp: LANTERN, color: LANTERN[5], emis: 120 },
+              { x: px(52), y: px(8), w: px(28), h: px(34), kind: 'lit', ramp: LANTERN, color: LANTERN[6], emis: 130 },
+              { x: px(88), y: px(9), w: px(42), h: px(24), kind: 'lit', ramp: LANTERN, color: LANTERN[5], emis: 118 },
+            ],
+          });
+
+          // Wooden shoji mullions + welcoming cream noren curtains over doorway
+          P.brush({ z: Z.WALL - 0.01, occ: 0, emis: 0 });
+          for (const mx of [px(21), px(33), px(102), px(116)]) {
+            P.rect(sh.x + mx, w1Y + px(9), 1, px(24), WOOD[2]);
+          }
+          for (const my of [px(17), px(25)]) {
+            P.rect(sh.x + px(10), w1Y + my, px(34), 1, WOOD[2]);
+            P.rect(sh.x + px(88), w1Y + my, px(42), 1, WOOD[2]);
+          }
+          // Noren curtains hanging at top of doorway
+          for (let i = 0; i < 3; i++) {
+            P.rect(sh.x + px(53) + i * px(9), w1Y + px(8), px(8), px(9), CREAM[4]);
+          }
+
+          // Stone steps in front of storefront
+          P.brush({ z: Z.PROP, occ: 0, emis: 0 });
+          P.rect(sh.x + px(6), sh.y - px(4), sh.w - px(14), px(4), SLATE[3]);
+          P.rect(sh.x + px(10), sh.y - px(7), sh.w - px(22), px(3), SLATE[2]);
+
+          // First-floor tiled skirt roof & eaves (darker charcoal-slate for chiaroscuro contrast)
+          P.brush({ z: Z.PROP, occ: 0, emis: 0 });
+          buildRoof(P, { x: sh.x - px(6), y: w1Y - px(10), w: sh.w + px(18), h: px(12), kind: 'hip', ramp: SLATE, body: 1, rows: 'shingle', pitch: px(3), seed: seed + 41 });
+
+          // Traditional dark-green wooden signboard above the entrance
+          glowSign(P, sh.x + px(48), w1Y - px(9), px(44), px(11), {
+            face: FOREST[4], frame: WOOD[4], ink: LANTERN[4], emis: 20, inkEmis: 105, pitch: 3, seed: seed + 42,
+          });
+
+          // Second floor wooden facade & warm glowing windows
+          const w2X = sh.x + px(12), w2W = sh.w - px(24), w2Y = w1Y - px(10) - sh.h2;
+          P.brush({ z: Z.WALL - 0.02, occ: 0, emis: 0 });
+          buildWall(P, w2X, w2Y, w2W, sh.h2, {
+            ramp: WOOD, body: 4, courses: 'plank', pitch: px(4), side: px(10), sideOn: 'right', seed: seed + 43,
+            openings: [
+              { x: px(10), y: px(7), w: px(30), h: px(18), kind: 'lit', ramp: LANTERN, color: LANTERN[5], emis: 118 },
+              { x: px(48), y: px(7), w: px(30), h: px(18), kind: 'lit', ramp: LANTERN, color: LANTERN[4], emis: 112 },
+              { x: px(86), y: px(7), w: px(28), h: px(18), kind: 'lit', ramp: LANTERN, color: LANTERN[5], emis: 116 },
+            ],
+          });
+          // Second-floor shoji mullions
+          P.brush({ z: Z.WALL - 0.03, occ: 0, emis: 0 });
+          for (const mx of [px(20), px(30), px(58), px(68), px(96), px(105)]) {
+            P.rect(w2X + mx, w2Y + px(7), 1, px(18), WOOD[2]);
+          }
+
+          // Upper gabled tiled roof + glowing arched attic dormer window
+          P.brush({ z: Z.PROP, occ: 0, emis: 0 });
+          buildRoof(P, { x: w2X - px(10), y: w2Y - px(24), w: w2W + px(28), h: px(26), kind: 'hip', ramp: SLATE, body: 1, rows: 'shingle', pitch: px(4), seed: seed + 44 });
+          // Attic dormer window glowing softly
+          const dormX = w2X + (w2W >> 1) - px(7), dormY = w2Y - px(15);
+          P.brush({ z: Z.PROP - 0.01, occ: 0, emis: 0 });
+          P.rect(dormX - 2, dormY - 2, px(14) + 4, px(10) + 2, SLATE[2]);
+          P.brush({ z: Z.PROP - 0.01, occ: 0, emis: 115 });
+          P.rect(dormX, dormY, px(14), px(8), LANTERN[5]);
+
+          // Stone garden lantern (tōrō) beside the teahouse steps
+          const tx = L.toro.x, ty = L.toro.y;
+          P.brush({ z: Z.PROP, occ: 0, emis: 0 });
+          P.rect(tx - 3, ty - px(16), 6, px(16), SLATE[3]);
+          P.rect(tx - 6, ty - px(24), 12, 3, SLATE[4]);
+          P.rect(tx - 4, ty - px(21), 8, px(5), SLATE[2]);
+          P.brush({ z: Z.PROP, occ: 0, emis: 120 });
+          P.rect(tx - 2, ty - px(20), 4, 4, LANTERN[5]);
+
+          // Wooden bench on the left bank
+          const bx = sh.x - px(46), by = L.floorY - px(8);
+          P.brush({ z: Z.PROP, occ: 0, emis: 0 });
+          P.rect(bx, by - px(6), px(22), 2, WOOD[5]);
+          P.rect(bx + 2, by - px(4), 2, px(4), WOOD[2]);
+          P.rect(bx + px(18), by - px(4), 2, px(4), WOOD[2]);
+
+          // 4. Wooden Lakeside Footbridge
+          P.brush({ z: Z.PROP, occ: 0, emis: 0 });
+          buildDeck(P, br.x, br.y, br.w, br.h, { ramp: SLATE, body: 3, top: 3, pitch: px(8), seed: seed + 50 });
+          // Bridge piers into pond + wooden railings
+          for (let pxX = br.x + px(14); pxX < br.x + br.w - px(8); pxX += px(32)) {
+            P.rect(pxX, br.y + br.h, px(4), L.floorY - (br.y + br.h) + px(6), SLATE[2]);
+            P.rect(pxX, br.y - px(11), 2, px(11), WOOD[4]);
+          }
+          P.rect(br.x, br.y - px(11), br.w, 2, WOOD[5]);
+          P.rect(br.x, br.y - px(6), br.w, 1, WOOD[3]);
+
+          // 5. Sakura Blossom Trees (Left & Right framing the teahouse & bridge)
+          P.brush({ z: Z.PROP - 0.02, occ: 0, emis: 0 });
+          const tL = treeTrunk(P, { x: L.sakuraL.x, y: L.floorY - px(4), h: px(76), w: px(8), lean: px(10), limbs: 3, ramp: WOOD, body: 2, seed: seed + 60 });
+          P.brush({ z: Z.PROP - 0.02, occ: 0, emis: 0, mat: { receive: 0.45 } });
+          crownMass(P, { x: tL.top[0] + px(6), y: tL.top[1] + px(10), rx: px(36), ry: px(24), ramp: SAKURA, body: 4, clumps: 5, gaps: 0.22, marks: 0.25, seed: seed + 61 });
+          for (let k = 0; k < tL.tips.length; k += 2) {
+            crownMass(P, { x: tL.tips[k], y: tL.tips[k + 1], rx: px(22), ry: px(15), ramp: SAKURA, body: 5, clumps: 4, gaps: 0.2, marks: 0.25, seed: seed + 62 + k });
+          }
+
+          P.brush({ z: Z.PROP - 0.02, occ: 0, emis: 0, mat: 0 });
+          const tR = treeTrunk(P, { x: L.sakuraR.x, y: L.floorY - px(4), h: px(82), w: px(9), lean: -px(12), limbs: 4, ramp: WOOD, body: 2, seed: seed + 70 });
+          P.brush({ z: Z.PROP - 0.02, occ: 0, emis: 0, mat: { receive: 0.55 } });
+          crownMass(P, { x: tR.top[0] - px(8), y: tR.top[1] + px(8), rx: px(46), ry: px(28), ramp: SAKURA, body: 4, clumps: 6, gaps: 0.22, marks: 0.25, seed: seed + 71 });
+          for (let k = 0; k < tR.tips.length; k += 2) {
+            crownMass(P, { x: tR.tips[k], y: tR.tips[k + 1], rx: px(24), ry: px(16), ramp: SAKURA, body: 5, clumps: 4, gaps: 0.2, marks: 0.25, seed: seed + 72 + k });
+          }
+          P.brush({ z: Z.PROP - 0.02, occ: 0, emis: 0, mat: 0 });
+          // Lush green shrubs at tree bases
+          crownMass(P, { x: L.sakuraR.x - px(16), y: L.floorY - px(6), rx: px(22), ry: px(11), ramp: FOREST, body: 4, clumps: 4, seed: seed + 79 });
+          crownMass(P, { x: sh.x - px(12), y: L.floorY - px(7), rx: px(18), ry: px(10), ramp: FOREST, body: 4, clumps: 3, seed: seed + 80 });
+
+          // 6. Bake static water reflections of the teahouse, sakura & bridge into the pond
+          P.brush({ z: Z.SURFACE, occ: 255, emis: 0, mat: { reflect: 0.82, receive: 0.45, gloss: 0.32 } });
+          reflectBand(P, P, {
+            x: 0, y: L.floorY + 1, w: P.w, h: P.h - L.floorY - 1,
+            srcY: L.floorY, tone: pondTone, gap: 0.38, jitter: 2, row: 1, stretch: 1.35, emis: 0.55, seed: seed + 88,
+          });
+
+          // 7. Floating Lily Pads & Soft Sakura-Pink Lotus Blossoms on the pond
+          P.brush({ z: Z.SURFACE - 0.01, occ: 255, emis: 0, mat: { reflect: 0, receive: 0.7, gloss: 0.1 } });
+          for (let i = 0; i < 24; i++) {
+            const lx = Math.round(px(20) + hash2(i, 1, seed + 90) * (P.w - px(40)));
+            const ly = Math.round(L.floorY + px(6) + hash2(i, 2, seed + 90) * (P.h - L.floorY - px(12)));
+            const rx = px(4) + Math.round(hash2(i, 3, seed + 90) * px(5));
+            const ry = Math.max(2, Math.round(rx * 0.42));
+            shapeFill(P, shapeEllipse(lx, ly, rx, ry), FOREST[3 + (i % 2)]);
+            if (i % 3 === 0) {
+              // Pink lotus blossom
+              P.rect(lx - 1, ly - 2, 3, 2, SAKURA[5]);
+              P.put(lx, ly - 3, SAKURA[6]);
+            }
+          }
+
+          bakeOcclusion(P);
+          bakeOcclusion(ctx.layers.mid);
+
+          // Segmentation windMask (0 = static teahouse/bridge/trunks/pond, 255 = supple canopies/shrubs/reeds)
+          const markEllipse = (mask, w, h, cx, cy, rx, ry) => {
+            const x0 = Math.max(0, Math.floor(cx - rx)), x1 = Math.min(w - 1, Math.ceil(cx + rx));
+            const y0 = Math.max(0, Math.floor(cy - ry)), y1 = Math.min(h - 1, Math.ceil(cy + ry));
+            for (let y = y0; y <= y1; y++) {
+              const dy = (y - cy) / Math.max(1, ry);
+              for (let x = x0; x <= x1; x++) {
+                const dx = (x - cx) / Math.max(1, rx);
+                const d2 = dx * dx + dy * dy;
+                if (d2 <= 1) {
+                  const v = Math.round(255 * Math.min(1, (1 - d2) * 1.8));
+                  const idx = y * w + x;
+                  if (v > mask[idx]) mask[idx] = v;
+                }
+              }
+            }
+          };
+
+          const midLayer = ctx.layers.mid;
+          midLayer.windMask = new Uint8Array(midLayer.w * midLayer.h);
+          for (let i = 0, cx = px(8); cx < midLayer.w; i++) {
+            const rx = px(28) + Math.round(hash1(i, seed + 5) * px(22));
+            const ry = px(24) + Math.round(hash1(i + 20, seed + 5) * px(20));
+            const cy = Math.round(L.floorY - px(38) - hash1(i + 40, seed + 5) * px(58));
+            if (cx > L.bridge.x - px(10) && cx < L.bridge.x + L.bridge.w - px(25)) { cx += px(36); continue; }
+            markEllipse(midLayer.windMask, midLayer.w, midLayer.h, cx, cy, rx + px(4), ry + px(4));
+            cx += Math.round(rx * 1.15);
+          }
+
+          P.windMask = new Uint8Array(P.w * P.h);
+          markEllipse(P.windMask, P.w, P.h, tL.top[0] + px(6), tL.top[1] + px(10), px(44), px(30));
+          for (let k = 0; k < tL.tips.length; k += 2) markEllipse(P.windMask, P.w, P.h, tL.tips[k], tL.tips[k + 1], px(26), px(18));
+          markEllipse(P.windMask, P.w, P.h, tR.top[0] - px(8), tR.top[1] + px(8), px(52), px(34));
+          for (let k = 0; k < tR.tips.length; k += 2) markEllipse(P.windMask, P.w, P.h, tR.tips[k], tR.tips[k + 1], px(28), px(20));
+          markEllipse(P.windMask, P.w, P.h, L.sakuraR.x - px(16), L.floorY - px(6), px(24), px(13));
+          markEllipse(P.windMask, P.w, P.h, sh.x - px(12), L.floorY - px(7), px(20), px(12));
         },
       },
       {
-        // FRAMING INK in front of everything: a low bank along the foot of the frame, higher toward the two ends of the scene, under
-        // the action band, its top edge stepped (scenes.md §8.10). REPLACE ME:
-        // a near plane that frames a view holds 10–20 % of it in two or three ink tones (here three bands, UNLIT: the albedo is the final tone) or is lit form at z .2–.26.
-        name: 'fore', paint(ctx) {
-          const N = ctx.layers.fore, end = N.w * 0.17;
-          const rise = (/** @type {number} */ x) => N.h * (0.135 + 0.2 * Math.max(0, 1 - Math.min(x, N.w - x) / end));   // higher toward the two ends
+        // Fore plane: dark twilight reeds & lotus buds framing the bottom corners
+        name: 'fore',
+        paint(ctx) {
+          const N = ctx.layers.fore, end = N.w * 0.22;
+          const rise = (/** @type {number} */ x) => N.h * (0.04 + 0.18 * Math.max(0, 1 - Math.min(x, N.w - x) / end));
           N.brush({ mat: { unlit: true } });
-          for (const [k, tone, sd] of [[1, STONE[4], 0], [0.7, STONE[2], 3], [0.4, STONE[1], 7]])
-            shapeFill(N, shapeEdge(shapeFn(0, 0, N.w, N.h, (x, y) => (y >= N.h - rise(x) * k ? 1 : 0)), { kind: 'step', sides: 'top', amp: px(6), cell: px(11), seed: seed + sd }), tone);
+          for (const [k, tone, sd] of [[1, FOREST[2], 0], [0.68, FOREST[1], 3], [0.38, FOREST[0], 7]]) {
+            shapeFill(
+              N,
+              shapeEdge(shapeFn(0, 0, N.w, N.h, (x, y) => (y >= N.h - rise(x) * k ? 1 : 0)), { kind: 'step', sides: 'top', amp: px(7), cell: px(9), seed: seed + sd }),
+              tone,
+            );
+          }
+          // Subtle foreground lotus accents in bottom corners & reeds
+          for (const lx of [px(24), px(54), px(92), N.w - px(28), N.w - px(62), N.w - px(98)]) {
+            const ly = N.h - px(10);
+            N.rect(lx - 2, ly, 5, 3, SAKURA[3]);
+            N.rect(lx - 1, ly - 1, 3, 2, SAKURA[5]);
+          }
+          // Root-anchored windMask for foreground reeds (0 at bottom edge -> 255 at tips)
+          N.windMask = new Uint8Array(N.w * N.h);
+          const bandH = Math.max(1, Math.round(N.h * 0.24));
+          for (let y = N.h - bandH; y < N.h; y++) {
+            const rootUp = Math.max(0, Math.min(1, (N.h - 1 - y) / bandH));
+            const val = Math.round(255 * rootUp * rootUp);
+            N.windMask.fill(val, y * N.w, (y + 1) * N.w);
+          }
         },
       },
     ],
   });
-  // THE PIECES THAT MOVE are painted once, each into its own sprite, by the same paintSurface; live/painted.js then
-  // moves them inside the baked layer they belong to (section 5). An arm, a tag that hangs from it, a drape.
-  const zM = STACK.planes[0].z, arm = createSprite(px(40), px(5), { z: zM }), tag = createSprite(px(9), px(13), { z: zM });
-  paintSurface(arm, shapeRect(0, 0, arm.w, arm.h), formRound({ of: 'cylinderX', box: [0, 0, arm.w, arm.h] }), stuff(6, 'boards', [px(14), px(3)], seed));
-  const tagS = shapeRect(0, 0, tag.w, tag.h);
-  paintSurface(tag, tagS, formBevel(tagS, { width: 1 }), stuff(5, 'none', [8, 8], seed));
-  const drape = createSprite(px(40), px(46), { z: Z.WALL - 0.02 });
-  const cloth = shapeEdge(shapeRect(0, 0, drape.w, drape.h), { kind: 'scallop', sides: 'bottom', amp: px(5), cell: px(10), seed });
-  paintSurface(drape, cloth, formRidged(formFlat(), { along: 'v', period: px(8), profile: 'round' }), stuff(4, 'streaks', [px(3), px(20)], seed + 80));
-  return { baked, art: { arm, tag, drape } };
+
+  // Moving painted hanging shop sign / noren banner under the porch eaves
+  const zP = Z.PROP - 0.02;
+  const lanternBody = createSprite(px(6), px(9), { z: zP });
+  paintSurface(lanternBody, shapeRect(0, 0, lanternBody.w, lanternBody.h), formBevel(shapeRect(0, 0, lanternBody.w, lanternBody.h), { width: 1 }), {
+    ramp: LANTERN, body: 4, emis: 120, occ: 0,
+  });
+  return { baked, art: { lanternBody } };
 }
 
-// ---- 4. Light — REPLACE ME. Colours are LINEAR rgb. keyLight turns WHERE THE KEY STANDS (two angles) into the env fields
-//    that must agree: sun.dir, how much a face-on px takes, shadow length, cast distance (and, behind the scene, the
-//    rim). The rest: fill, fog per plane (the stack's haze steps), frozen haze behind the play plane, bloom for the
-//    warm lamps, cloud shadows that slide over the play plane. See LIGHT_ENV_FIELDS.
-// ENV is a module constant with the page's env=<json> URL patch merged in (withUrlEnv): build palettes that read
-// light colours from it AFTER this line. setEnvironment gets the same object (plus the light well).
-const KEY = keyLight({ azimuth: 103, elevation: 60 });           // from above, a little to the left; shadows fall right
+// ---- 4. Lighting (Chiaroscuro Twilight + Warm Storefront Glow) ---------------------------------
+const KEY = keyLight({ azimuth: 115, elevation: 52 });
 const ENV = withUrlEnv(STACK.apply(mergeEnv({
-  palette: 'starter',
-  sky: { top: [0.02, 0.025, 0.04], bottom: [0.08, 0.09, 0.12] },
-  ambient: { near: [0.15, 0.16, 0.19], far: [0.28, 0.31, 0.36] },
-  // THE KEY MOVES: cloud shadows (large flat masses that slide by whole px). Play plane only here; the planes behind
-  // take theirs with cookie.far, each in its own layer px (light.md §4).
-  sun: { color: [0.74, 0.84, 1.0], intensity: 1.0, cast: { floor: 0.22, floorFar: 0.5 },
-    cookie: { kind: 'cloud', contrast: 0.3, scale: 240, speed: 6 } },
-  gi: { sky: [0.09, 0.11, 0.15], skyBelow: 0.15, emissiveGain: 2 },
-  rim: { plane: true, width: 2, color: [0.62, 0.72, 0.9], gain: 1.1 },  // a LIT PLANE: 2 px where a big mass faces the key; thin members and the frame take none
-  areas: [],                                                     // life.areas(env) writes the lamps' spill here
-  shafts: { mode: 'parallel', dir: [0.12, 1], color: [0.7, 0.8, 1.0], intensity: 0.3, levels: 3, streak: { contrast: 0.2 },
-    source: { x: 0.7, y: 0, radius: 0.14, radiusY: 0.8, power: 2 } },
-  bloom: { threshold: 0.9, intensity: 1.4, radius: S.len(8), halo: 0, quant: 0.05, glow: { gain: 1.2, radius: S.len(7), window: S.len(9) } },   // halo 0: a small lamp stays a lamp
-  lights: { wobble: 0.2, dither: 0.02 },
-  grade: { dither: 0.04, ditherFar: 0 },
-  toe: [0.02, 0.022, 0.03, 5], actorLight: [0.13, 0.14, 0.17],
-  litClamp: 0.65, emissiveGain: 0.5,
+  palette: 'lofi-night',
+  sky: { top: [0.015, 0.028, 0.024], bottom: [0.045, 0.075, 0.065] },
+  ambient: { near: [0.07, 0.105, 0.09], far: [0.12, 0.17, 0.15] },
+  sun: {
+    color: [0.38, 0.52, 0.48],
+    intensity: 0.48,
+    cast: { floor: 0.24, floorFar: 0.52 },
+    cookie: { kind: 'cloud', contrast: 0.22, scale: 260, speed: 4 },
+  },
+  gi: { sky: [0.06, 0.10, 0.085], skyBelow: 0.14, emissiveGain: 2.1 },
+  rim: { plane: true, width: 2, color: [0.55, 0.72, 0.68], gain: 0.7 },
+  areas: [],
+  shafts: {
+    enabled: false,
+    mode: 'parallel', dir: [0.14, 1], color: [0.45, 0.62, 0.58], intensity: 0, levels: 3,
+    streak: { contrast: 0.15 }, source: { x: 0.72, y: 0, radius: 0.18, radiusY: 0.8, power: 2 },
+  },
+  bloom: {
+    threshold: 0.85, intensity: 1.45, radius: S.len(9), halo: 0, quant: 0.05,
+    glow: { gain: 1.25, radius: S.len(8), window: S.len(10) },
+  },
+  lights: { wobble: 0.22, dither: 0.02 },
+  grade: { dither: 0.03, ditherFar: 0, splitTone: 0.30, grain: 0.024 },
+  wind: { strength: 0.45, dir: [1, 0], maxDisp: 4.5 },
+  toe: [0.018, 0.028, 0.024, 5],
+  actorLight: [0.12, 0.16, 0.14],
+  litClamp: 0.72,
+  emissiveGain: 0.52,
 }, KEY)));
-Object.assign(ENV.sun.cookie, { scale: S.len(ENV.sun.cookie.scale), speed: S.len(ENV.sun.cookie.speed) });   // env px follow the frame too
-/** @param {number} wellX the light well, anchored in far-layer px (the env object stays the same: life.areas writes it) */
-const makeEnv = (wellX) => Object.assign(ENV, { well: { x: wellX, parallax: STACK.depth.PARALLAX.FAR } });
+Object.assign(ENV.sun.cookie, { scale: S.len(ENV.sun.cookie.scale), speed: S.len(ENV.sun.cookie.speed) });
+const makeEnv = (/** @type {number} */ wellX) => Object.assign(ENV, { well: { x: wellX, parallax: STACK.depth.PARALLAX.FAR } });
 
-// ---- 5. Motion + the living scene — REPLACE ME. Everything that moves is a kit under ONE life manager (life.md): it
-//    sways in one wind, gives way to the actor and answers events. All simulation lives in step(dt) so `time(t)` can
-//    replay it deterministically.
-// The actor is the one-call game hero (createHero = createBiped + game states + a cloth tail: characters.md §3.1): it
-// reads an anim record { x, y, vx, vy, facing, grounded } each tick (createPlatformer's hero.anim fits as is).
-// REPLACE ME: height, proportions, ramps and parts from the brief (characters.md §0). A value plan even for a
-// placeholder: dark hair and legs, a light top, light skin, the darkest outline, a scarf OFF the colours behind it.
-const AH = px(26), ACTOR_H = AH >= 20 && AH < FACE_MIN_H ? FACE_MIN_H : AH;   // just under the height a face reads at: drawn AT it; well under, read without one
-const ACTOR = createHero({ H: ACTOR_H, skin: STONE.slice(13, 19), top: STONE.slice(11, 17), legs: STONE.slice(1, 6),
-  hair: STONE.slice(1, 5), brow: STONE[1], outline: STONE[0], head: 0.32, z: Z.ACTOR, name: 'actor',   // name: an actor box + the round's lit-frame check (__px.figures)
-  face: true, states: { runSpeed: S.len(60) }, cloth: { joint: 'neck', ramp: WARM, n: 7 },      // a warm scarf on cold stone
-  ground: () => FLOOR_Y });                                       // the contact shadow stays on the floor in a hop
-let FLOOR_Y = 0;                                                 // set by createSim (the layout's floor line)
-const HEAD = new Float64Array(2);                                // scratch: the top of the head, root-relative px
+// ---- 5. Living Scene & Motion -------------------------------------------------------------------
+const AH = px(24), ACTOR_H = AH >= 20 && AH < FACE_MIN_H ? FACE_MIN_H : AH;
+const ACTOR = createHero({
+  H: ACTOR_H,
+  skin: CREAM.slice(3, 6),
+  top: CREAM.slice(2, 6),
+  legs: SLATE.slice(0, 3),
+  hair: SLATE.slice(0, 2),
+  brow: SLATE[0],
+  outline: FOREST[0],
+  head: 0.32,
+  z: Z.ACTOR,
+  name: 'actor',
+  face: true,
+  states: { runSpeed: S.len(42) },
+  cloth: { joint: 'neck', ramp: SAKURA, n: 6 },
+  ground: () => FLOOR_Y,
+});
+let FLOOR_Y = 0;
+const HEAD = new Float64Array(2);
 
-// Gameplay FACTS -> the world's answer, in one table (bridgeLife). The sim only emits events.
 const BRIDGE = {
-  turn: { puff: [px(26), S.len(60), 0.3], burst: ['dust', 6, -90] },        // the actor turns: a gust along the new way, dust
-  step: { disturb: [px(8), S.len(60)] },                                 // a footfall: blades and the drape give
-  'lamp:lit': { burst: ['sparks', 5, -90] },                       // the lantern catches: sparks
-  'lamp:out': { puff: [px(30), S.len(40), 0.5] },                          // it goes out: a breath of air
+  turn: { puff: [px(20), S.len(45), 0.25], burst: ['dust', 4, -90] },
+  step: { disturb: [px(7), S.len(45)] },
+  'lamp:lit': { burst: ['sparks', 4, -90] },
+  'lamp:out': { puff: [px(24), S.len(35), 0.4] },
 };
 
 /**
- * Everything alive in the scene, built fresh on every reset (same seed = same motion again).
- * @param {ReturnType<typeof makeLayout>} L @param {ReturnType<typeof bake>} B the bake and the sprites that move
- * @param {number} seed @param {number} W @param {number} H @param {any} events the app's event bus
- * @param {string} weather '' | rain | snow | leaves …
+ * @param {ReturnType<typeof makeLayout>} L @param {ReturnType<typeof bake>} B
+ * @param {number} seed @param {number} W @param {number} H @param {any} events @param {string} weather
  */
 function createWorld(L, B, seed, W, H, events, weather) {
-  const wind = createWind({ x: S.len(10), gust: S.len(16), seed });            // ONE wind for kits, particles and weather
+  const wind = createWind({ x: S.len(7), gust: S.len(12), seed });
   const ps = createParticles({ capacity: 384, seed });
-  const emit = defineEmitters(ps, { dust: { colors: [STONE[11], STONE[8]] }, sparks: { colors: [WARM[3], WARM[2], WARM[1]] } });
-  // ONE collider for particles and weather (walls: false = open above the grid, or weather stops under a default roof)
-  const col = createCollider({ tilemap: createTilemap(L.grid, { walls: false }), rects: [[L.wall.x, L.wall.y, L.wall.w, 3]] });
+  const emit = defineEmitters(ps, {
+    dust: { colors: [CREAM[3], CREAM[2]] },
+    sparks: { colors: [LANTERN[5], LANTERN[4], LANTERN[2]] },
+  });
+  const col = createCollider({ tilemap: createTilemap(L.grid, { walls: false }), rects: [[L.bridge.x, L.bridge.y, L.bridge.w, 3]] });
   const life = createLife({ wind, particles: ps, events, collider: col, emit, view: [W, H], seed });
-  const mid = B.baked.buffers.mid, play = B.baked.buffers.surface, under = L.ledge.y + 3;   // the ledge's underside
-  // FIELDS: how far a point is pushed, now. Not things: what things READ, so the scene moves as one body of air.
-  const air = life.add(createField('wind', { amp: px(3) }));                  // the scene's wind, as px
-  const pond = life.add(createField('ripple', { x: L.inlay.x, w: L.inlay.w, y: L.floorY, swell: 1 }));   // a spring row
-  // A MOVING PART: painted art with a pivot. The arm sweeps on its post (a function of scene time); the tag hangs from
-  // the arm's end, keeps its own angle and swings in the air field and when the arm jerks. Both live in the MID
-  // plane's own layer px (`plane`): they scroll, haze and take light as that layer does (rigid).
-  const M = L.mass, arm = life.add(createPart({ layer: mid, name: 'mid', art: B.art.arm, x: M.x + px(67), y: M.y - px(68),
-    pivot: [px(5), B.art.arm.h >> 1], angles: 24, plane: STACK.planes[0] }));
-  arm.follow((/** @type {number} */ t) => 16 * Math.sin(t * 0.7) - 6, { f: 0.8, z: 0.5 });
-  const tag = life.add(createPart({ layer: mid, name: 'mid', art: B.art.tag, parent: arm, at: [px(32), 1], pivot: [B.art.tag.w >> 1, 0], angles: 16, inherit: false }));
-  tag.follow(air, { f: 0.9, z: 0.15, gain: 5, drag: 0.3 });
-  // A DEFORMED SHAPE: the drape's rows shift by the air field in whole px, its top edge pinned under the ledge; a
-  // body that passes pushes it and a spring lets it recover (react). No re-bake: one rect upload per held step.
-  const drape = life.add(createWarp({ layer: play, name: 'surface', art: B.art.drape, x: L.ledge.x + px(4), y: under,
-    field: air, pin: 'top', amp: px(4), gain: 1.4, react: { reach: px(16) } }));
-  // A LIVE REFLECTION: the strip mirrors the frame across the floor line, only where the MATERIAL reflects (onMat),
-  // its rows moved by the ripple field. Planes behind bake theirs once: bakeReflection(layer, layer, { line }).
-  const I = L.inlay, mirror = life.add(createReflection({ line: L.floorY, x: I.x, y: L.floorY, w: I.w, h: I.depth, onMat: true, field: pond, alpha: 0.8, fade: 0.4, seed }));
-  life.add(createBlades({ x: L.wall.x + px(6), y: L.floorY, w: px(80), colors: STONE.slice(6, 11), preset: 'grass', seed }));
-  // a lantern on a chain: dark until a body's centre comes within px(52), out 2.5 s after it left. Its light follows
-  // the bob; its spill on the planes behind stays at the bob's REST point and only changes level (rigid).
-  const lantern = life.add(createHanger({ x: L.ledge.x + L.ledge.w - px(10), y: under, len: px(14), preset: 'lantern', colors: [STONE[2], STONE[4], STONE[6], WARM[2]],
-    light: { color: LAMP_COLOR, radius: px(76), model: 'flame', lit: false, proximity: { radius: px(52), hold: 2.5 },
-      spill: { w: px(130), h: px(90), gain: 0.55, falloff: 0.7, onMaterial: 0.6 } } }));
-  // the lamp post's steady light (its glowing px are baked): cast light steady, nothing flickers but flame pixels
-  const post = life.add(createLamp({ x: L.lamp.x, y: L.lamp.y - px(50) + 4, color: LAMP_COLOR, intensity: LAMP_POWER, radius: px(130),
-    model: 'steady', important: true, name: 'lamp' }));
-  // air bound to the LIT places: motes only inside the sky shaft (it lies on the far plane: `parallax` keeps the
-  // row on it as the camera moves) and in the lamplight; masked through amb.styles
+
+  const pond = life.add(createField('ripple', { x: 0, w: L.worldW, y: L.floorY, swell: 1 }));
+  const mirror = life.add(createReflection({
+    line: L.floorY, x: 0, y: L.floorY, w: L.worldW, h: H - L.floorY,
+    onMat: true, field: pond, alpha: 0.72, fade: 0.45, seed,
+  }));
+
+  // Swaying lakeside reeds along the banks
+  life.add(createBlades({ x: px(16), y: L.floorY, w: px(78), colors: FOREST.slice(2, 6), preset: 'grass', seed }));
+  life.add(createBlades({ x: L.bridge.x + L.bridge.w - px(6), y: L.floorY, w: px(64), colors: FOREST.slice(2, 6), preset: 'grass', seed: seed + 12 }));
+
+  // Hanging lantern under teahouse porch eaves (kindles when wanderer nears)
+  const lantern = life.add(createHanger({
+    x: L.hanger.x, y: L.hanger.y, len: px(12), preset: 'lantern',
+    colors: [WOOD[1], WOOD[3], LANTERN[3], LANTERN[5]],
+    light: {
+      color: LAMP_COLOR, radius: px(78), model: 'flame', lit: true,
+      proximity: { radius: px(68), hold: 3.5 },
+      spill: { w: px(125), h: px(85), gain: 0.52, falloff: 0.68, onMaterial: 0.6 },
+    },
+  }));
+
+  // Warm storefront doorway lantern (primary hero warm light)
+  const post = life.add(createLamp({
+    x: L.lamp.x, y: L.lamp.y, color: LAMP_COLOR, intensity: 1.25, radius: px(94),
+    model: 'steady', important: true, name: 'lamp',
+    spill: { w: px(125), h: px(85), gain: 0.35, falloff: 0.65, onMaterial: 0.5 },
+  }));
+
+  // Upper floor shoji window soft glow + stone garden lantern glow
+  const upperGlow = life.add(createLamp({
+    x: L.shop.x + px(74), y: L.shop.y - L.shop.h1 - px(24),
+    color: hexToLinear(0xffd180), intensity: 0.35, soft: true, radius: px(88), model: 'steady', name: 'upper',
+  }));
+  const toroLamp = life.add(createLamp({
+    x: L.toro.x, y: L.toro.y - px(20),
+    color: LAMP_COLOR, intensity: 0.85, radius: px(66), model: 'flame', name: 'toro',
+  }));
+
+  // Warm motes around the storefront & stone lantern
   const amb = life.add(createAmbience(ps, [
-    { source: 'shaft', x: L.wellX, w: px(100), y0: px(20), y1: L.floorY, parallax: STACK.depth.PARALLAX.FAR, emit: 'motes', colors: [STONE[15]], rate: 8 },
-    { source: 'light', lamp: post, emit: 'motes', colors: [WARM[3], WARM[2]], rate: 3 },
-    { source: 'light', lamp: lantern.lamp, emit: 'motes', colors: [WARM[3], WARM[2]], rate: 3 }], { seed }));
-  if (weather) life.add(createWeather(ps, { kind: weather, view: [W, H], colors: [STONE[17], STONE[13]], seed }));
-  // the top of the frame moves too (round.mjs `motion cover` names a static third): wisps in the FAR plane's own px
-  life.add(createCloudDrift({ x: 0, y: Math.round(H * 0.07), w: W * 2, h: Math.round(H * 0.22), count: 14, speed: S.len(7), kind: 'mix', size: [px(22), px(56)],
-    colors: [STONE[5], STONE[6], STONE[7]], plane: STACK.planes[1], seed }));
+    { source: 'light', lamp: post, emit: 'motes', colors: [LANTERN[5], LANTERN[4]], rate: 3 },
+    { source: 'light', lamp: lantern.lamp, emit: 'motes', colors: [LANTERN[5], LANTERN[3]], rate: 2 },
+    { source: 'light', lamp: toroLamp, emit: 'motes', colors: [LANTERN[5], LANTERN[4]], rate: 2 },
+  ], { seed }));
+
+  // Gently drifting sakura petals + optional weather override
+  life.add(createWeather(ps, {
+    kind: weather || 'petals',
+    view: [W, H],
+    density: weather ? 0.8 : 0.48,
+    colors: weather ? [CREAM[4], CREAM[2]] : [SAKURA[4], SAKURA[5]],
+    seed,
+  }));
+
+  // Warm golden fireflies hovering over the lotus pond
+  life.add(createCritters({
+    spots: [
+      [L.shop.x - px(20), L.floorY + px(14)],
+      [L.bridge.x - px(18), L.floorY + px(18)],
+      [L.bridge.x + px(48), L.floorY + px(12)],
+      [L.sakuraR.x - px(24), L.floorY + px(16)],
+      [L.sakuraR.x + px(12), L.floorY + px(8)],
+    ],
+    preset: 'insects',
+    colors: [LANTERN[4], LANTERN[3], LANTERN[6]],
+    emis: 215,
+    roam: px(14),
+    speed: S.len(18),
+    seed: seed + 55,
+  }));
+
+  // Soft twilight mist wisps drifting slowly in the far sky
+  life.add(createCloudDrift({
+    x: 0, y: Math.round(H * 0.06), w: W * 2, h: Math.round(H * 0.2), count: 10, speed: S.len(5),
+    kind: 'mix', size: [px(26), px(62)], colors: [SLATE[2], SLATE[3], FOREST[3]], plane: STACK.planes[1], seed,
+  }));
+
   const bridge = bridgeLife(events, life, BRIDGE);
-  /** put the painted pieces back as they were baked (a fresh world lifts the layers clean again) */
-  const dispose = () => { bridge.dispose(); tag.remove(); arm.remove(); drape.remove(); };
-  return { wind, ps, col, life, amb, pond, mirror, post, dispose };
+  const dispose = () => { bridge.dispose(); };
+  return { wind, ps, col, life, amb, pond, mirror, post, upperGlow, toroLamp, dispose };
 }
 
 /** @param {ReturnType<typeof makeLayout>} L @param {ReturnType<typeof bake>} B @param {any} app */
 function createSim(L, B, app) {
-  const W = app.width, H = app.height, seed = app.seed, weather = String(app.param('weather', '')); FLOOR_Y = L.floorY;
-  const EV = { x: 0, y: 0, dir: 1 };                              // one reused event payload (no allocation per tick)
+  const W = app.width, H = app.height, seed = app.seed, weather = String(app.param('weather', ''));
+  FLOOR_Y = L.floorY;
+  const EV = { x: 0, y: 0, dir: 1 };
   const sim = {
-    x: 0, y: 0, vx: 0, vy: 0, dir: 1, phase: 0, foot: 0,         // y: height over the floor (≤ 0 in a hop)
-    anim: { x: 0, y: 0, vx: 0, vy: 0, facing: 1, grounded: true },  // what the hero's states read (reused)
+    x: 0, y: 0, vx: 0, vy: 0, dir: 1, phase: 0, foot: 0,
+    anim: { x: 0, y: 0, vx: 0, vy: 0, facing: 1, grounded: true },
     world: /** @type {ReturnType<typeof createWorld>} */ (/** @type {any} */ (null)),
-    // the follow camera (dead zone, look-ahead, bounds clamp); `focus` is the box it follows
     cam: createCamera({ viewW: W, viewH: H, seed }),
     focus: { x: 0, y: 0, w: px(8), h: ACTOR_H + 2, vx: 0, onGround: true },
-    /** keep the focus box on the actor (reused object: no allocation per tick) */
-    aim() { sim.focus.x = sim.x - sim.focus.w / 2; sim.focus.y = L.floorY - sim.focus.h; sim.focus.vx = sim.vx; return sim.focus; },
+    walkY() {
+      // Step smoothly up onto the bridge deck when crossing the pond
+      if (sim.x >= L.bridge.x - px(4) && sim.x <= L.bridge.x + L.bridge.w + px(4)) return L.bridge.y;
+      return L.floorY;
+    },
+    aim() {
+      const gy = sim.walkY();
+      sim.focus.x = sim.x - sim.focus.w / 2;
+      sim.focus.y = gy - sim.focus.h;
+      sim.focus.vx = sim.vx;
+      return sim.focus;
+    },
     reset() {
-      sim.x = L.walkMin; sim.y = sim.vx = sim.vy = 0; sim.dir = 1; sim.phase = 0; sim.foot = 0;
-      ACTOR.reset(sim.x, L.floorY, 1); sim.pose(0);
+      sim.x = L.bridge.x + Math.round(L.bridge.w * 0.45);
+      sim.y = sim.vx = sim.vy = 0;
+      sim.dir = -1;
+      sim.phase = 0;
+      sim.foot = 0;
+      FLOOR_Y = sim.walkY();
+      ACTOR.reset(sim.x, FLOOR_Y, sim.dir);
+      sim.pose(0);
       if (sim.world) sim.world.dispose();
-      ENV.areas.length = 0;                                         // the old manager's spill entries go with it
-      sim.world = createWorld(L, B, seed, W, H, app.events, weather);   // fresh kits, wind and fields = the same sequence again
+      ENV.areas.length = 0;
+      sim.world = createWorld(L, B, seed, W, H, app.events, weather);
       sim.cam.setScene({ pxW: L.worldW, pxH: L.worldH });
       sim.cam.snap(sim.aim());
     },
-    /** a gameplay fact at the actor's feet @param {string} type */
-    fact(type) { EV.x = sim.x; EV.y = L.floorY - 1; EV.dir = sim.dir; app.events.emit(type, EV); },
-    /** One fixed tick. @param {number} dt @param {any} input (null while replaying) @param {any} [audio] */
+    /** @param {string} type */
+    fact(type) { EV.x = sim.x; EV.y = FLOOR_Y - 1; EV.dir = sim.dir; app.events.emit(type, EV); },
+    /** @param {number} dt @param {any} input @param {any} [audio] */
     step(dt, input, audio) {
       const { life, ps, col, wind, pond } = sim.world;
       const steer = input ? input.axisX() : 0;
       let want = steer !== 0 ? steer : sim.dir;
       if (!steer && (sim.x <= L.walkMin || sim.x >= L.walkMax)) want = sim.x <= L.walkMin ? 1 : -1;
-      if (want !== sim.dir) {                                       // turn: a hop, a fact for the bridge, a soft sound
-        sim.dir = want; if (sim.y === 0) sim.vy = S.len(-150);
+      if (want !== sim.dir) {
+        sim.dir = want;
         sim.fact('turn');
-        if (audio) audio.play('step', { x: sim.x, y: L.floorY, gain: 0.4 });
+        if (audio) audio.play('step', { x: sim.x, y: FLOOR_Y, gain: 0.3 });
       }
-      sim.vx = dampTo(sim.vx, sim.dir * S.len(46), 8, dt);
+      sim.vx = dampTo(sim.vx, sim.dir * S.len(26), 6, dt); // calm unhurried evening stroll
       sim.x = clamp(sim.x + sim.vx * dt, L.walkMin, L.walkMax);
-      if (sim.vy !== 0 || sim.y < 0) { sim.vy += S.len(720) * dt; sim.y = Math.min(0, sim.y + sim.vy * dt); if (sim.y === 0) sim.vy = 0; }
+      FLOOR_Y = sim.walkY();
       sim.phase += (Math.abs(sim.vx) * dt * 0.22) / S.k;
-      const foot = Math.floor(sim.phase * 0.5 / Math.PI);           // one footfall per half stride
-      if (foot !== sim.foot) { sim.foot = foot; sim.fact('step'); pond.splash(sim.x, S.len(90)); }   // (off the strip: nothing)
-      sim.pose(dt, wind.sample);                                    // the hero reads the sim; it never moves it
-      life.actor(sim.aim(), sim.vx, 0);                             // the actor parts and bumps things this tick
-      life.update(dt, sim.cam);                                     // clock, wind, fields, the kits near the view
-      ps.update(dt, col, wind.sample);                              // particles in the same wind, on the same collider
+      const foot = Math.floor(sim.phase * 0.5 / Math.PI);
+      if (foot !== sim.foot) {
+        sim.foot = foot;
+        sim.fact('step');
+        pond.splash(sim.x, S.len(45));
+      }
+      sim.pose(dt, wind.sample);
+      life.actor(sim.aim(), sim.vx, 0);
+      life.update(dt, sim.cam);
+      ps.update(dt, col, wind.sample);
       sim.cam.update(dt, sim.aim());
     },
-    /** hand the hero this tick's anim record: its states pick the pose, the scarf follows in the scene's wind
-     * @param {number} dt @param {any} [windFn] */
+    /** @param {number} dt @param {any} [windFn] */
     pose(dt, windFn) {
       const A = sim.anim, R = ACTOR.R;
-      A.x = sim.x; A.y = L.floorY + sim.y; A.vx = sim.vx; A.vy = sim.vy; A.facing = sim.dir; A.grounded = sim.y === 0 && sim.vy === 0;
+      A.x = sim.x; A.y = FLOOR_Y + sim.y; A.vx = sim.vx; A.vy = sim.vy; A.facing = sim.dir; A.grounded = true;
       if (dt > 0) ACTOR.update(dt, A, windFn);
-      R.at(R.J.headU, R.J.headV + R.J.headR, HEAD);                  // rest point → root-relative px
+      R.at(R.J.headU, R.J.headV + R.J.headR, HEAD);
     },
-    headY() { return L.floorY + sim.y + HEAD[1]; },
-    /** @param {any} r renderer */
+    headY() { return FLOOR_Y + sim.y + HEAD[1]; },
+    /** @param {any} r */
     draw(r) {
-      const { life, ps, amb, mirror, post } = sim.world;
-      life.draw(r.batch, 0, r.camera);                              // kits behind the actor (r.camera: kits on a plane stay on their layer)
-      ACTOR.draw(r);                                                // scarf, figure, eye, contact shadow (posed in step)
-      life.draw(r.batch, 1);                                        // kits in front (front blades)
-      ps.drawInto(r.batch, r.fx, amb.styles);                       // particles, the ambience masked to its lit places
-      mirror.light(post.x, post.y, 0xffb36b, px(130));              // the lamp's streak in the strip, in its own colour
-      life.drawFx(r.fx);                                            // weather, the reflection
-      life.lights(r);                                               // the lamps (≤ 10 lit a frame); moved parts and warps upload their rects
-      life.areas(ENV);                                              // their spill on the planes behind (≤ 8, rigid)
+      const { life, ps, amb, mirror, post, toroLamp } = sim.world;
+      life.draw(r.batch, 0, r.camera);
+      ACTOR.draw(r);
+      life.draw(r.batch, 1);
+      ps.drawInto(r.batch, r.fx, amb.styles);
+      mirror.light(post.x, L.floorY, 0xf4b860, px(120));
+      mirror.light(toroLamp.x, L.floorY, 0xffd180, px(58));
+      life.drawFx(r.fx);
+      life.lights(r);
+      life.areas(ENV);
     },
   };
   sim.reset();
   return sim;
 }
 
-// ---- 6. The scene (enter / update / render / drawUi / time) and the app. --------------------------------------
-const theme = createUiTheme();                                    // neutral greys: REPLACE ME with your UI colours
-/** the life counts of the running scene (round.mjs reads __px.life: kits on screen, reactions, lights; and __px.lights: the lamp post's row carries the glow of its own px) */
+// ---- 6. The Scene and App -----------------------------------------------------------------------
+const theme = createUiTheme();
 let lifeStats = () => /** @type {any} */ (null);
 
 /** @param {any} app */
 function demoScene(app) {
   const W = app.width, H = app.height, L = makeLayout(W, H);
-  const B = bake(L, app.seed, [W, H]);                            // baked before the kits: parts and warps live in its layers
+  const B = bake(L, app.seed, [W, H]);
   const sim = createSim(L, B, app);
   lifeStats = () => sim.world.life.stats;
   return {
     camera: sim.cam,
     enter() {
       app.renderer?.setEnvironment(makeEnv(L.wellX));
-      app.renderer?.preloadPalette('starter');
-      app.setLayers(B.baked);   // the whole result: __px.layers() + per-stage bake ms (?baketime=1, __px.bake(), node-run.mjs)
+      app.renderer?.preloadPalette('lofi-night');
+      app.setLayers(B.baked);
     },
     update(/** @type {number} */ dt) { sim.step(dt, app.input, app.audio); },
-    time(/** @type {number} */ t) {                               // films / stills: the state at scene time t
+    time(/** @type {number} */ t) {
       sim.reset();
       for (let i = 0, n = Math.round(t / STEP); i < n; i++) sim.step(STEP, null);
     },
     render(/** @type {any} */ r) { sim.draw(r); },
     drawUi(/** @type {any} */ ui) {
-      panel(ui, 6, 6, 88, 15, theme.panels.tag);
-      uiText(ui, 'STARTER SCENE', 11, 9, theme);
+      panel(ui, 8, 8, 102, 15, theme.panels.tag);
+      uiText(ui, 'COZY LOFI NIGHT', 13, 11, theme);
     },
-    // debugging: __px.state() merges inspect(); __px.boxes() / shot.mjs --box actor read boxes() (world px; a game
-    // hero's row takes role: 'hero' (the face test of the lit-frame check) and its state (checked per state): characters.md §0.6)
-    inspect() { return { x: sim.x, y: sim.y, vx: sim.vx, dir: sim.dir, pose: ACTOR.states.state, particles: sim.world.ps.count, life: { ...sim.world.life.stats } }; },
-    boxes() { const f = sim.aim(); return [{ name: 'actor', role: 'hero', state: ACTOR.states.state, x: f.x - 2, y: sim.headY() - 4, w: f.w + 4, h: L.floorY - sim.headY() + 4 }]; },
+    inspect() {
+      return {
+        x: sim.x, y: sim.y, vx: sim.vx, dir: sim.dir, pose: ACTOR.states.state,
+        particles: sim.world.ps.count, life: { ...sim.world.life.stats },
+      };
+    },
+    boxes() {
+      const f = sim.aim();
+      return [{ name: 'actor', role: 'hero', state: ACTOR.states.state, x: f.x - 2, y: sim.headY() - 4, w: f.w + 4, h: FLOOR_Y - sim.headY() + 4 }];
+    },
   };
 }
-// Every scene member is optional: a still can drop update / time / drawUi. Keep time() {} for films (a seek never replays ticks).
+
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
 const app = await createApp({
   canvas, ...FRAME, seed: 1,
   scenes: { demo: demoScene },
   initial: 'demo',
   input: { preset: 'platformer' },
-  rendererOptions: { depth: STACK.depth },                        // the stack's depth bands in every shader
-  // no manifest yet: every sound is a procedural synth recipe (sound.md: audio/manifest.json + `manifestUrl`). ?mute=1
+  rendererOptions: { depth: STACK.depth, letterbox: [13 / 255, 21 / 255, 18 / 255] },
   audio: { manifest: {}, storageKey: 'starter.audio' },
 });
-{ const dbg = /** @type {any} */ (globalThis).__px, fl = dbg && dbg.lights; if (dbg) Object.assign(dbg, { life: () => lifeStats(), lights: () => fl().map((/** @type {any} */ l) => (l.name === 'lamp' ? { ...l, emis: LAMP_EMIS } : l)) }); }
+{
+  const dbg = /** @type {any} */ (globalThis).__px, fl = dbg && dbg.lights;
+  if (dbg) {
+    Object.assign(dbg, {
+      life: () => lifeStats(),
+      lights: () => fl().map((/** @type {any} */ l) => (l.name === 'lamp' ? { ...l, emis: LAMP_EMIS } : l)),
+    });
+  }
+}
 app.start();
 canvas.focus();

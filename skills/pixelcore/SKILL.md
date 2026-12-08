@@ -73,6 +73,12 @@ deliverable's page shows it lit.
 
 ## The frame spec
 
+### Default Art Direction: Cozy Lofi Night
+When the user's brief leaves the aesthetic open, default to **Studio Ghibli-inspired Cozy Lofi Night**:
+- **Chiaroscuro Palette**: Deep twilight forest greens & pond reflections (`#0d1512`, `#15221d`, `#1c2b25`; avoid pure `#000000` or `#ffffff`), warm lantern amber & golden window light (`#f4b860`, `#ffd180`), soft sakura blossom pink (`#f2b5c4`) for botanical/badge highlights, and warm off-white (`#eaece8`) / muted sage (`#95a59e`) for crisp UI text.
+- **Storefront & Pond Staging**: Illuminated wooden storefronts/teahouses (`occ: 0` walls so lanterns warm the timber), tiled gabled roofs, misty nocturnal skylines in the `far` layer, and rippled water reflections (`reflectBand` + `createReflection`) with floating lily pads & lotus blossoms.
+- **Atmosphere & Life**: Calm unhurried pacing, gentle `createWeather` drifting sakura petals, and warm golden `createCritters` (`preset: 'insects'`, `emis: 215`) fireflies.
+
 Fill every line with numbers into `DECISIONS.md` before code. `round.mjs` reads the FIRST WORD of two of its lines:
 Deliverable (the kind) and Anchor (`none`, a gallery name or an image path).
 

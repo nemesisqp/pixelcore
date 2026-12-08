@@ -475,6 +475,16 @@ subjects to repeat either.
 
 ## 14. From the user's prompt and references to style decisions
 
+### Cozy Lofi Night Default Preset (Ghibli-inspired Chiaroscuro)
+When no conflicting palette or mood is given, use this verified warm-vs-cool night recipe:
+- **Ramps**:
+  - `FOREST = rampFrom([0x0d1512, 0x15221d, 0x1c2b25, 0x2b4536, 0x456847, 0x6f8e56, 0x9ab072], 12)`
+  - `WOOD = rampFrom([0x14100d, 0x261d17, 0x453326, 0x6e5038, 0x9c7450, 0xc99c6e], 10)`
+  - `LANTERN = rampFrom([0x6b3e18, 0xb8722d, 0xf4b860, 0xffd180, 0xfff3d4], 8)`
+  - `SAKURA = rampFrom([0x361f28, 0x6b3f4f, 0xa8677b, 0xdf95aa, 0xf2b5c4, 0xfce0e8], 9)`
+- **LightEnv**: Cool twilight key (`sun.color: [0.42, 0.56, 0.52]`, `intensity: 0.58`), deep forest sky (`sky.top: [0.03, 0.055, 0.048]`, `sky.bottom: [0.085, 0.135, 0.115]`), warm lantern point lights (`0xf4b860` / `0xffd180`), `litClamp: 0.72`, `bloom: { threshold: 0.85, intensity: 1.45, halo: 0 }`, and `letterbox: [13/255, 21/255, 18/255]`.
+
+
 The decisions and their order are the frame spec (SKILL.md, The frame spec; the pass that fills it:
 `references/translate.md` §3). Open it with a light story in one sentence: where light enters, its one or two
 colours, what stays dark, what moves, and whether the scene is OPEN (sky or background visible) or CLOSED (a back
